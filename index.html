@@ -748,7 +748,7 @@
             );
 
             const tablesConfig = [
-                { key: 'Total', title: '全週合計 (Total)', totalLabel: '總效果' },
+                { key: 'Total', title: '全週合計 (Total)', totalLabel: '總計' },
                 { key: 'Weekday', title: '平日 (Weekday)', totalLabel: '總計' },
                 { key: 'Weekend', title: '假日 (Weekend)', totalLabel: '總計' }
             ];
@@ -789,7 +789,7 @@
 
                     html += `
                         <tr class="${isTotal ? 'total-row' : 'hover:bg-slate-50'}">
-                            <td class="text-left font-medium">${isTotal ? cfg.totalLabel : r.age}</td>
+                            <td class="text-left font-medium">${isTotal ? '總計' : r.age}</td>
                             <td>${r.F.toLocaleString()}</td>
                             <td class="text-slate-500">${pF}</td>
                             <td>${r.M.toLocaleString()}</td>
@@ -813,7 +813,7 @@
             const periodMap = {
                 'Weekday': '平日 (Weekday)',
                 'Weekend': '假日 (Weekend)',
-                '總效果': '總效果 (Total)'
+                '總效果': '總計'
             };
 
             const totalRow = rows.find(r => r.period === '總效果');
@@ -859,7 +859,7 @@
 
                 html += `
                     <tr class="${isTotal ? 'total-row' : 'hover:bg-slate-50'}">
-                        <td class="text-left font-medium">${periodMap[r.period] || r.period}</td>
+                        <td class="text-left font-medium">${isTotal ? '總計' : (periodMap[r.period] || r.period)}</td>
                         <td>${r.HBO.toLocaleString()}</td>
                         <td class="text-slate-500">${pHBO}</td>
                         <td>${r.HBW.toLocaleString()}</td>
@@ -990,7 +990,7 @@
 
                 html += `
                     <tr class="${isTotal ? 'total-row' : 'hover:bg-slate-50'}">
-                        <td class="text-left font-medium">${isTotal ? '總效果' : r.hour + ':00 - ' + r.hour + ':59'}</td>
+                        <td class="text-left font-medium">${isTotal ? '總計' : r.hour + ':00 - ' + r.hour + ':59'}</td>
                         <td>${r.weekday.toLocaleString()}</td>
                         <td class="text-slate-500">${pW}</td>
                         <td>${r.weekend.toLocaleString()}</td>
@@ -1126,7 +1126,7 @@
                 const pct = totalRow.total > 0 ? ((r.total / totalRow.total) * 100).toFixed(2) + '%' : '0%';
                 html += `
                     <tr class="${isTotal ? 'total-row' : ''}">
-                        <td class="text-left font-medium">${r.range}</td>
+                        <td class="text-left font-medium">${isTotal ? '總計' : r.range}</td>
                         <td>${r.weekday.toLocaleString()}</td>
                         <td>${r.weekend.toLocaleString()}</td>
                         <td class="font-semibold">${r.total.toLocaleString()}</td>
@@ -1183,7 +1183,7 @@
                 const pct = totalRow.total > 0 ? ((r.total / totalRow.total) * 100).toFixed(2) + '%' : '0%';
                 html += `
                     <tr class="${isTotal ? 'total-row' : ''}">
-                        <td class="text-left font-medium">${r.city}</td>
+                        <td class="text-left font-medium">${isTotal ? '總計' : r.city}</td>
                         <td>${r.weekday.toLocaleString()}</td>
                         <td>${r.weekend.toLocaleString()}</td>
                         <td class="font-semibold">${r.total.toLocaleString()}</td>
