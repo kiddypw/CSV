@@ -1,0 +1,2105 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JASP 報表轉換系統 - 抵達(D)與離開(O)雙檔分析</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js & DataLabels Plugin -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', 'Microsoft JhengHei', sans-serif;
+            background-color: #f8fafc;
+        }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        /* Word 標準報表樣式 */
+        .word-table {
+            border-collapse: collapse;
+            width: 100%;
+            font-size: 0.875rem;
+        }
+        .word-table th, .word-table td {
+            border: 1px solid #cbd5e1;
+            padding: 8px 12px;
+        }
+        .word-table thead th {
+            background-color: #f1f5f9;
+            font-weight: 600;
+            color: #1e293b;
+        }
+        .word-table tr.total-row {
+            background-color: #f8fafc;
+            font-weight: 700;
+            border-top: 2px solid #94a3b8;
+        }
+    </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-indigo-600 text-white p-2 rounded-xl shadow-sm">
+                    <i data-lucide="file-spreadsheet" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold text-slate-900 tracking-tight">JASP 數據報表轉換系統 (D/O 雙檔版)</h1>
+                    <p class="text-xs text-slate-500 hidden sm:block">支援同時解析抵達 (D) 與離開 (O) 報表，產出八大統計圖表與 Word 報告</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-3" id="actionButtons" style="display: none;">
+                <button type="button" onclick="exportToWord()" class="inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-xl shadow-sm transition-all cursor-pointer">
+                    <i data-lucide="download" class="w-4 h-4 mr-2"></i>
+                    下載 Word (.doc) 完整報表
+                </button>
+                <button type="button" onclick="resetApp()" class="inline-flex items-center px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition-all cursor-pointer">
+                    <i data-lucide="refresh-cw" class="w-4 h-4 mr-1.5"></i>
+                    重新上傳
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        <!-- 訊息提示框 -->
+        <div id="toastMessage" class="fixed bottom-5 right-5 z-50 transform transition-all duration-300 translate-y-20 opacity-0 pointer-events-none">
+            <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg flex items-center space-x-3">
+                <i id="toastIcon" data-lucide="check-circle" class="w-5 h-5 text-emerald-400"></i>
+                <span id="toastText" class="text-sm font-medium">操作成功</span>
+            </div>
+        </div>
+
+        <!-- 檔案上傳區塊 -->
+        <div id="uploadSection" class="max-w-4xl mx-auto mt-4 space-y-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+                <div class="text-center mb-6">
+                    <h2 class="text-xl font-bold text-slate-800">上傳 JASP HTML 報表檔案（支援多檔同時選取或分別上傳）</h2>
+                    <p class="text-sm text-slate-500 mt-1">
+                        系統會自動根據檔名識別 <code class="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded font-semibold">_D_</code>（抵達）與 <code class="bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded font-semibold">_O_</code>（離開）報表
+                    </p>
+                </div>
+
+                <!-- 雙檔快速拖曳區 -->
+                <label for="multiFileInput" id="dropZone" class="block border-2 border-dashed border-indigo-200 hover:border-indigo-500 bg-indigo-50/30 hover:bg-indigo-50/60 rounded-2xl p-8 text-center transition-all cursor-pointer group">
+                    <input type="file" id="multiFileInput" accept=".html,.htm,text/html" multiple class="hidden">
+                    <div class="w-14 h-14 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-3 group-hover:scale-105 transition-transform">
+                        <i data-lucide="upload-cloud" class="w-7 h-7"></i>
+                    </div>
+                    <div class="text-base font-bold text-slate-800 mb-1">點擊此處一次選取 2 個檔案（D 與 O），或將檔案拖曳至此</div>
+                    <p class="text-xs text-slate-500 mb-4">
+                        例如：<code class="bg-white px-1.5 py-0.5 rounded border border-slate-200">V_202403_D_屏科大.html</code> 與 <code class="bg-white px-1.5 py-0.5 rounded border border-slate-200">V_202403_O_屏科大.html</code>
+                    </p>
+                    <span class="inline-block px-5 py-2 bg-indigo-600 group-hover:bg-indigo-700 text-white font-medium text-xs rounded-xl shadow-sm transition-colors">
+                        瀏覽並選擇 HTML 檔案
+                    </span>
+                </label>
+
+                <!-- 檔案狀態指示卡（抵達 D / 離開 O） -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
+                    <!-- 抵達 D 狀態 -->
+                    <div id="cardStatusD" class="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                        <div class="flex items-center space-x-3">
+                            <div id="badgeD" class="w-10 h-10 rounded-xl bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-sm">D</div>
+                            <div>
+                                <div class="text-sm font-bold text-slate-800">抵達報表 (Destination)</div>
+                                <div id="fileNameD" class="text-xs text-slate-500">尚未載入檔案</div>
+                            </div>
+                        </div>
+                        <label for="singleInputD" class="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-xs font-medium text-slate-700 cursor-pointer">
+                            <input type="file" id="singleInputD" accept=".html,.htm" class="hidden">
+                            單獨選擇 D
+                        </label>
+                    </div>
+
+                    <!-- 離開 O 狀態 -->
+                    <div id="cardStatusO" class="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                        <div class="flex items-center space-x-3">
+                            <div id="badgeO" class="w-10 h-10 rounded-xl bg-slate-200 text-slate-600 flex items-center justify-center font-bold text-sm">O</div>
+                            <div>
+                                <div class="text-sm font-bold text-slate-800">離開報表 (Origin)</div>
+                                <div id="fileNameO" class="text-xs text-slate-500">尚未載入檔案</div>
+                            </div>
+                        </div>
+                        <label for="singleInputO" class="px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-xs font-medium text-slate-700 cursor-pointer">
+                            <input type="file" id="singleInputO" accept=".html,.htm" class="hidden">
+                            單獨選擇 O
+                        </label>
+                    </div>
+                </div>
+
+                <!-- 開始分析與範例按鈕 -->
+                <div class="mt-6 pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div class="flex flex-wrap items-center gap-3 text-xs">
+                        <button type="button" onclick="loadSamplePairData()" class="text-indigo-600 hover:text-indigo-800 font-semibold underline cursor-pointer">
+                            載入「屏科大 D + O 雙檔」完整範例
+                        </button>
+                        <span class="text-slate-300">|</span>
+                        <button type="button" onclick="togglePasteArea()" class="text-slate-600 hover:text-indigo-600 font-medium flex items-center cursor-pointer">
+                            <i data-lucide="code" class="w-3.5 h-3.5 mr-1"></i>
+                            貼上 HTML 原始碼
+                        </button>
+                    </div>
+
+                    <button type="button" id="startAnalyzeBtn" onclick="startAnalysis()" disabled class="w-full sm:w-auto px-6 py-2.5 bg-indigo-600 disabled:bg-slate-300 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl shadow-sm transition-all cursor-pointer disabled:cursor-not-allowed">
+                        開始生成八大分析報表
+                    </button>
+                </div>
+
+                <!-- 備援 HTML 原始碼貼上區 -->
+                <div id="pasteAreaContainer" class="hidden mt-4 text-left bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-semibold text-slate-700">選擇貼上的報表類型並貼入 HTML 原始碼：</label>
+                        <select id="pasteTypeSelect" class="text-xs border border-slate-300 rounded-lg px-2 py-1 bg-white">
+                            <option value="D">抵達報表 (D)</option>
+                            <option value="O">離開報表 (O)</option>
+                        </select>
+                    </div>
+                    <textarea id="htmlPasteInput" rows="4" placeholder="<!DOCTYPE HTML><html>..." class="w-full p-3 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                    <div class="flex justify-end">
+                        <button type="button" onclick="handlePastedHtml()" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-lg cursor-pointer">
+                            載入此 HTML 內容
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 系統功能與轉換規範說明卡片 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+                <h3 class="text-sm font-bold text-slate-800 flex items-center mb-3">
+                    <i data-lucide="list-checks" class="w-4 h-4 mr-2 text-indigo-600"></i>
+                    八大自動分析項目一覽
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-600">
+                    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-1">
+                        <div class="font-bold text-slate-800">抵達 (D) 基礎結構分析（項目一～六）</div>
+                        <p>• 一、抵達_性別與年齡層分布表（全週/平日/假日）與佔比圓餅圖</p>
+                        <p>• 二、抵達_平、假日 旅次目的交叉表與佔比圓餅圖</p>
+                        <p>• 三、抵達_平、假日 24小時旅次分布折線圖與明細表（可切換發生/開始/結束時段及旅次數/佔比）</p>
+                        <p>• 四、抵達_各旅次目的（HBO/HBW/NHB）分時折線圖</p>
+                        <p>• 五～六、抵達_平、假日 旅行時長分布與來源縣市 (Top 10)</p>
+                    </div>
+                    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-1">
+                        <div class="font-bold text-slate-800">抵達／離開與停留動態分析（項目七～八）</div>
+                        <p>• <strong>七、抵達／離開與停留分析</strong>：平日、假日 抵達(D)／離開(O) 時段比較表（含淨差值與佔比）及分時折線圖。</p>
+                        <p>• <strong>八、同時停留旅次累積</strong>：結合抵達與離開推算各時段停留累積旅次變化，支援下拉選單切換「全週合計」、「僅平日」、「僅假日」。</p>
+                        <p>• 所有表格與圖表皆可<strong>一鍵匯出為 Word (.doc) 檔案</strong>。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 解析結果與報表展示區 -->
+        <div id="resultSection" class="hidden space-y-8">
+            
+            <!-- 報表標題資訊卡 -->
+            <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                    <div class="flex items-center space-x-2 text-xs font-semibold text-indigo-600 uppercase tracking-wider mb-1">
+                        <i data-lucide="bar-chart-2" class="w-4 h-4"></i>
+                        <span id="reportBadge">D / O 雙檔分析報表已生成</span>
+                    </div>
+                    <h2 id="reportMainTitle" class="text-2xl font-bold text-slate-900">2024年3月_屏科大</h2>
+                    <p id="reportSubTitle" class="text-sm text-slate-500 mt-1">抵達總樣本 (D)：- | 離開總樣本 (O)：-</p>
+                </div>
+                <div class="flex flex-wrap gap-3">
+                    <div class="bg-indigo-50/70 px-4 py-2.5 rounded-xl border border-indigo-200/80">
+                        <div class="text-xs text-indigo-700 font-medium">抵達平日 / 假日 (D)</div>
+                        <div id="statWeekday" class="text-base font-bold text-slate-800">-</div>
+                    </div>
+                    <div class="bg-amber-50/70 px-4 py-2.5 rounded-xl border border-amber-200/80">
+                        <div class="text-xs text-amber-700 font-medium">離開平日 / 假日 (O)</div>
+                        <div id="statWeekend" class="text-base font-bold text-slate-800">-</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 一、抵達_性別與年齡層分布表（全週 / 平日 / 假日）與佔比圓餅圖 -->
+            <div id="ageGenderSection" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-purple-600"></span>
+                        <h3 id="secTitleAge" class="text-lg font-bold text-slate-800">一、抵達_性別與年齡層分布表（全週 / 平日 / 假日）與佔比圓餅圖</h3>
+                    </div>
+                    <button type="button" onclick="copyTable('ageGenderAllTable')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                        <i data-lucide="copy" class="w-3.5 h-3.5 mr-1.5"></i>複製全部三表
+                    </button>
+                </div>
+                <div class="p-6 space-y-8">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                            <div class="flex items-center justify-between mb-2">
+                                <h4 class="text-sm font-bold text-slate-700">抵達_性別比例圓餅圖 (全週合計)</h4>
+                                <button type="button" onclick="downloadChartImage('genderPieChart', '抵達_性別比例圓餅圖.png')" class="text-xs text-indigo-600 hover:underline cursor-pointer">儲存圖表</button>
+                            </div>
+                            <div class="relative h-64 w-full">
+                                <canvas id="genderPieChart"></canvas>
+                            </div>
+                        </div>
+                        <div class="bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                            <div class="flex items-center justify-between mb-2">
+                                <h4 class="text-sm font-bold text-slate-700">抵達_年齡層結構圓餅圖 (全週合計)</h4>
+                                <button type="button" onclick="downloadChartImage('agePieChart', '抵達_年齡層結構圓餅圖.png')" class="text-xs text-indigo-600 hover:underline cursor-pointer">儲存圖表</button>
+                            </div>
+                            <div class="relative h-64 w-full">
+                                <canvas id="agePieChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="ageGenderTablesContainer" class="space-y-6 overflow-x-auto"></div>
+                </div>
+            </div>
+
+            <!-- 二、抵達_平、假日 旅次目的交叉表與佔比圓餅圖 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
+                        <h3 id="purposeSectionTitle" class="text-lg font-bold text-slate-800">二、抵達_平、假日 旅次目的交叉表與佔比圓餅圖</h3>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="downloadChartImage('purposePieChart', '抵達_旅次目的佔比圓餅圖.png')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="image" class="w-3.5 h-3.5 mr-1.5"></i>儲存圓餅圖
+                        </button>
+                        <button type="button" onclick="copyTable('purposeTable')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 mr-1.5"></i>複製表格
+                        </button>
+                    </div>
+                </div>
+                <div class="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                    <div class="lg:col-span-8 overflow-x-auto" id="purposeTableContainer"></div>
+                    <div class="lg:col-span-4 bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                        <h4 class="text-sm font-bold text-slate-700 text-center mb-2">抵達_旅次目的總佔比圓餅圖</h4>
+                        <div class="relative h-60 w-full">
+                            <canvas id="purposePieChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 三、抵達_平、假日 24小時旅次分布折線圖與明細表 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                        <h3 id="hourSectionTitle" class="text-lg font-bold text-slate-800">三、抵達_平、假日 24小時旅次分布折線圖與明細表</h3>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="hourMetricSelect" onchange="updateHourChart()" class="text-xs font-medium bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="trip_hour">旅次發生時段 (trip_hour)</option>
+                            <option value="trip_od_1_hour">旅次開始時段 (trip_od_1_hour)</option>
+                            <option value="trip_od_2_hour">旅次結束時段 (trip_od_2_hour)</option>
+                        </select>
+                        <select id="chartModeSelect" onchange="updateHourChart()" class="text-xs font-medium bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="count">顯示數值：旅次數 (次)</option>
+                            <option value="percent">顯示數值：時段佔比 (%)</option>
+                        </select>
+                        <button type="button" onclick="downloadChartImage('hourLineChart', '抵達_24小時旅次分布折線圖.png')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="image" class="w-3.5 h-3.5 mr-1.5"></i>儲存圖表
+                        </button>
+                    </div>
+                </div>
+                <div class="p-6 space-y-6">
+                    <div class="relative h-80 w-full bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                        <canvas id="hourLineChart"></canvas>
+                    </div>
+                    <div class="overflow-x-auto" id="hourTableContainer"></div>
+                </div>
+            </div>
+
+            <!-- 四、抵達_各旅次目的（家其他 / 家工作 / 非家旅次）分時折線圖 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                        <h3 id="purposeHourSectionTitle" class="text-lg font-bold text-slate-800">四、抵達_各旅次目的（家其他 / 家工作 / 非家旅次）分時折線圖</h3>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <select id="purposePeriodSelect" onchange="updatePurposeHourChart()" class="text-xs font-medium bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="total">全週合計 (總計)</option>
+                            <option value="weekday">僅平日 (Weekday)</option>
+                            <option value="weekend">僅假日 (Weekend)</option>
+                        </select>
+                        <button type="button" onclick="downloadChartImage('purposeHourChart', '抵達_各旅次目的分時折線圖.png')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="image" class="w-3.5 h-3.5 mr-1.5"></i>儲存圖表
+                        </button>
+                    </div>
+                </div>
+                <div class="p-6">
+                    <div class="relative h-80 w-full bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                        <canvas id="purposeHourChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 五 & 六：抵達_旅行時長分布 與 來源縣市分布 -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <!-- 五、抵達_平、假日 旅行時長分布 -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+                    <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                        <h3 id="durationSectionTitle" class="text-base font-bold text-slate-800">五、抵達_平、假日 旅行時長分布</h3>
+                        <button type="button" onclick="copyTable('durationTable')" class="text-xs text-indigo-600 hover:text-indigo-800 font-medium flex items-center cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 mr-1"></i>複製
+                        </button>
+                    </div>
+                    <div class="p-6 flex-grow flex flex-col justify-between space-y-4">
+                        <div class="relative h-60 w-full bg-slate-50/50 rounded-xl p-3 border border-slate-100">
+                            <canvas id="durationChart"></canvas>
+                        </div>
+                        <div class="overflow-x-auto" id="durationTableContainer"></div>
+                    </div>
+                </div>
+
+                <!-- 六、抵達_平、假日 旅次來源縣市 (Top 10) -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+                    <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                        <h3 id="originSectionTitle" class="text-base font-bold text-slate-800">六、抵達_平、假日 旅次來源縣市 (Top 10)</h3>
+                        <button type="button" onclick="copyTable('originTable')" class="text-xs text-indigo-600 hover:text-indigo-800 font-medium flex items-center cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 mr-1"></i>複製
+                        </button>
+                    </div>
+                    <div class="p-6 flex-grow flex flex-col justify-between space-y-4">
+                        <div class="relative h-60 w-full bg-slate-50/50 rounded-xl p-3 border border-slate-100">
+                            <canvas id="originPieChart"></canvas>
+                        </div>
+                        <div class="overflow-x-auto" id="originTableContainer"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 七、抵達／離開與停留分析：平日、假日 抵達／離開時段比較、分時折線圖 -->
+            <div id="doComparisonSection" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+                        <h3 id="doCompareSectionTitle" class="text-lg font-bold text-slate-800">七、抵達／離開與停留分析：平日、假日 抵達／離開時段比較與分時折線圖</h3>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="doMetricSelect" onchange="updateDoComparisonSection()" class="text-xs font-medium bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="trip_hour">比較基準：旅次發生時段 (trip_hour)</option>
+                            <option value="trip_od_1_hour">比較基準：旅次開始時段 (trip_od_1_hour)</option>
+                            <option value="trip_od_2_hour">比較基準：旅次結束時段 (trip_od_2_hour)</option>
+                        </select>
+                        <button type="button" onclick="downloadChartImage('doCompareLineChart', '抵達離開分時比較折線圖.png')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="image" class="w-3.5 h-3.5 mr-1.5"></i>儲存折線圖
+                        </button>
+                        <button type="button" onclick="copyTable('doComparisonTable')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 mr-1.5"></i>複製比較表
+                        </button>
+                    </div>
+                </div>
+                <div class="p-6 space-y-6">
+                    <div id="doMissingWarning" class="hidden p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center space-x-2">
+                        <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+                        <span>目前僅上傳單一檔案，若要完整比較「抵達 (D)」與「離開 (O)」，請點擊右上角重新上傳並同時選取 D 與 O 兩份 HTML 檔案。</span>
+                    </div>
+                    <!-- 抵達/離開 分時折線圖（對應附圖4條線：平日抵達、假日抵達、平日離開、假日離開） -->
+                    <div class="relative h-80 w-full bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                        <canvas id="doCompareLineChart"></canvas>
+                    </div>
+                    <!-- 平日、假日 抵達／離開時段比較表 -->
+                    <div class="overflow-x-auto" id="doComparisonTableContainer"></div>
+                </div>
+            </div>
+
+            <!-- 八、同時停留旅次累積 -->
+            <div id="stayAccumulationSection" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-teal-600"></span>
+                        <h3 id="stayAccSectionTitle" class="text-lg font-bold text-slate-800">八、同時停留旅次累積分析</h3>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="stayPeriodSelect" onchange="updateStayAccumulationSection()" class="text-xs font-medium bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="total">全週合計 (Total)</option>
+                            <option value="weekday">僅平日 (Weekday)</option>
+                            <option value="weekend">僅假日 (Weekend)</option>
+                        </select>
+                        <button type="button" onclick="downloadChartImage('stayAccumulationChart', '同時停留旅次累積圖.png')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="image" class="w-3.5 h-3.5 mr-1.5"></i>儲存圖表
+                        </button>
+                        <button type="button" onclick="copyTable('stayAccumulationTable')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 mr-1.5"></i>複製停留表
+                        </button>
+                    </div>
+                </div>
+                <div class="p-6 space-y-6">
+                    <div class="text-xs text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200/70">
+                        計算說明：依據每小時「抵達旅次 (D) － 離開旅次 (O)」計算單時段淨增減，並逐時累加推估場域內之「同時停留旅次累積」（以最低基準點歸零校正，確保累積停留量為非負實值）。
+                    </div>
+                    <div class="relative h-80 w-full bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                        <canvas id="stayAccumulationChart"></canvas>
+                    </div>
+                    <div class="overflow-x-auto" id="stayAccumulationTableContainer"></div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        // 初始化圖示
+        lucide.createIcons();
+
+        // 安全註冊 ChartDataLabels 插件
+        if (typeof ChartDataLabels !== 'undefined') {
+            Chart.register(ChartDataLabels);
+            Chart.defaults.set('plugins.datalabels', { display: false });
+        }
+
+        // 儲存 D (抵達) 與 O (離開) 兩份解析後的結構化資料
+        let reportStore = {
+            D: null,
+            O: null
+        };
+
+        // 圖表實例
+        let genderPieChartInstance = null;
+        let agePieChartInstance = null;
+        let purposePieChartInstance = null;
+        let originPieChartInstance = null;
+        let hourChartInstance = null;
+        let purposeHourChartInstance = null;
+        let durationChartInstance = null;
+        let doCompareChartInstance = null;
+        let stayAccumulationChartInstance = null;
+
+        // 提示訊息
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('toastMessage');
+            const toastText = document.getElementById('toastText');
+            const toastIcon = document.getElementById('toastIcon');
+            
+            toastText.textContent = message;
+            if (isError) {
+                toastIcon.setAttribute('data-lucide', 'alert-circle');
+                toastIcon.classList.remove('text-emerald-400');
+                toastIcon.classList.add('text-rose-400');
+            } else {
+                toastIcon.setAttribute('data-lucide', 'check-circle');
+                toastIcon.classList.remove('text-rose-400');
+                toastIcon.classList.add('text-emerald-400');
+            }
+            lucide.createIcons();
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3500);
+        }
+
+        function togglePasteArea() {
+            document.getElementById('pasteAreaContainer').classList.toggle('hidden');
+        }
+
+        function handlePastedHtml() {
+            const rawHtml = document.getElementById('htmlPasteInput').value;
+            const forcedType = document.getElementById('pasteTypeSelect').value;
+            if (!rawHtml || !rawHtml.trim()) {
+                showToast('請先貼上 JASP HTML 原始碼內容！', true);
+                return;
+            }
+            const parsed = parseJaspHtmlString(rawHtml, `貼上的_${forcedType}_報表.html`, forcedType);
+            if (parsed) {
+                reportStore[parsed.type] = parsed;
+                updateUploadUI();
+                document.getElementById('htmlPasteInput').value = '';
+                showToast(`已成功載入「${parsed.type === 'D' ? '抵達 (D)' : '離開 (O)'}」報表內容！`);
+            }
+        }
+
+        // 檔案拖曳與選取監聽
+        const dropZone = document.getElementById('dropZone');
+        const multiFileInput = document.getElementById('multiFileInput');
+        const singleInputD = document.getElementById('singleInputD');
+        const singleInputO = document.getElementById('singleInputO');
+
+        [multiFileInput, singleInputD, singleInputO].forEach(inp => {
+            inp.addEventListener('click', function() { this.value = ''; });
+        });
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.add('border-indigo-500', 'bg-indigo-50');
+        });
+
+        dropZone.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.remove('border-indigo-500', 'bg-indigo-50');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.remove('border-indigo-500', 'bg-indigo-50');
+            if (e.dataTransfer && e.dataTransfer.files.length > 0) {
+                handleMultipleFiles(e.dataTransfer.files);
+            }
+        });
+
+        multiFileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                handleMultipleFiles(e.target.files);
+            }
+        });
+
+        singleInputD.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                readSingleFile(e.target.files[0], 'D');
+            }
+        });
+
+        singleInputO.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                readSingleFile(e.target.files[0], 'O');
+            }
+        });
+
+        function handleMultipleFiles(fileList) {
+            Array.from(fileList).forEach(file => {
+                readSingleFile(file, null);
+            });
+        }
+
+        function readSingleFile(file, forcedType) {
+            const lowerName = file.name.toLowerCase();
+            if (!lowerName.endsWith('.html') && !lowerName.endsWith('.htm')) {
+                showToast(`「${file.name}」格式不符，請上傳 .html 檔案！`, true);
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const parsed = parseJaspHtmlString(e.target.result, file.name, forcedType);
+                if (parsed) {
+                    reportStore[parsed.type] = parsed;
+                    updateUploadUI();
+                    showToast(`已載入${parsed.type === 'D' ? '抵達 (D)' : '離開 (O)'}檔案：${file.name}`);
+                }
+            };
+            reader.readAsText(file, 'UTF-8');
+        }
+
+        // 更新上傳狀態卡片與啟動按鈕
+        function updateUploadUI() {
+            const hasD = !!reportStore.D;
+            const hasO = !!reportStore.O;
+
+            const cardD = document.getElementById('cardStatusD');
+            const badgeD = document.getElementById('badgeD');
+            const nameD = document.getElementById('fileNameD');
+
+            if (hasD) {
+                cardD.classList.remove('border-slate-200', 'bg-slate-50/70');
+                cardD.classList.add('border-indigo-300', 'bg-indigo-50/60');
+                badgeD.classList.remove('bg-slate-200', 'text-slate-600');
+                badgeD.classList.add('bg-indigo-600', 'text-white');
+                nameD.textContent = `${reportStore.D.fileName} (N=${reportStore.D.totalN.toLocaleString()})`;
+                nameD.classList.add('text-indigo-700', 'font-medium');
+            } else {
+                cardD.classList.add('border-slate-200', 'bg-slate-50/70');
+                cardD.classList.remove('border-indigo-300', 'bg-indigo-50/60');
+                badgeD.classList.add('bg-slate-200', 'text-slate-600');
+                badgeD.classList.remove('bg-indigo-600', 'text-white');
+                nameD.textContent = '尚未載入檔案';
+                nameD.classList.remove('text-indigo-700', 'font-medium');
+            }
+
+            const cardO = document.getElementById('cardStatusO');
+            const badgeO = document.getElementById('badgeO');
+            const nameO = document.getElementById('fileNameO');
+
+            if (hasO) {
+                cardO.classList.remove('border-slate-200', 'bg-slate-50/70');
+                cardO.classList.add('border-amber-300', 'bg-amber-50/60');
+                badgeO.classList.remove('bg-slate-200', 'text-slate-600');
+                badgeO.classList.add('bg-amber-500', 'text-white');
+                nameO.textContent = `${reportStore.O.fileName} (N=${reportStore.O.totalN.toLocaleString()})`;
+                nameO.classList.add('text-amber-700', 'font-medium');
+            } else {
+                cardO.classList.add('border-slate-200', 'bg-slate-50/70');
+                cardO.classList.remove('border-amber-300', 'bg-amber-50/60');
+                badgeO.classList.add('bg-slate-200', 'text-slate-600');
+                badgeO.classList.remove('bg-amber-500', 'text-white');
+                nameO.textContent = '尚未載入檔案';
+                nameO.classList.remove('text-amber-700', 'font-medium');
+            }
+
+            const btn = document.getElementById('startAnalyzeBtn');
+            if (hasD || hasO) {
+                btn.disabled = false;
+                if (hasD && hasO) {
+                    btn.textContent = 'D 與 O 皆已就緒，開始生成完整報表';
+                } else {
+                    btn.textContent = `已載入 ${hasD ? 'D' : 'O'} 檔，開始生成報表`;
+                }
+            } else {
+                btn.disabled = true;
+                btn.textContent = '開始生成八大分析報表';
+            }
+        }
+
+        function resetApp() {
+            reportStore = { D: null, O: null };
+            updateUploadUI();
+            document.getElementById('resultSection').classList.add('hidden');
+            document.getElementById('uploadSection').classList.remove('hidden');
+            document.getElementById('actionButtons').style.display = 'none';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // 自動判斷檔名或標題為 D (抵達) 或 O (離開)
+        function detectReportType(fileName, docText) {
+            // 優先檢查檔名中的 _D_ 或 _O_
+            if (/(^|[_\-\s])D([_\-\s\.]|$)/i.test(fileName)) return 'D';
+            if (/(^|[_\-\s])O([_\-\s\.]|$)/i.test(fileName)) return 'O';
+            // 其次檢查 HTML 內的標題文字
+            if (docText.includes('_抵達') || docText.includes('抵達')) return 'D';
+            if (docText.includes('_離開') || docText.includes('離開')) return 'O';
+            return 'D';
+        }
+
+        // 解析單一 JASP HTML 檔案字串
+        function parseJaspHtmlString(htmlString, fileName, forcedType = null) {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(htmlString, 'text/html');
+            const analyses = doc.querySelectorAll('.jasp-analysis');
+
+            if (analyses.length === 0) {
+                showToast(`「${fileName}」找不到 JASP 分析區塊 (.jasp-analysis)。`, true);
+                return null;
+            }
+
+            const firstH2 = doc.querySelector('.jasp-analysis h2');
+            const rawHeader = firstH2 ? firstH2.textContent.trim() : '';
+            const detectedType = forcedType || detectReportType(fileName, rawHeader);
+
+            const data = {
+                type: detectedType,
+                fileName: fileName,
+                reportTitle: fileName.replace(/\.(html|htm)$/i, ''),
+                totalN: 0,
+                ageGender: { Weekday: [], Weekend: [], Total: [] },
+                purpose: [],
+                origin: [],
+                hours: {
+                    trip_hour: [],
+                    trip_od_1_hour: [],
+                    trip_od_2_hour: []
+                },
+                purposeByHour: {
+                    HBO: [],
+                    HBW: [],
+                    NHB: []
+                },
+                duration: []
+            };
+
+            analyses.forEach(section => {
+                const h2 = section.querySelector('h2');
+                const titleText = h2 ? h2.textContent.trim() : '';
+                const firstTable = section.querySelector('table');
+                if (!firstTable) return;
+
+                if (titleText && !titleText.includes('平、假日')) {
+                    data.reportTitle = titleText;
+                }
+
+                const headerRows = firstTable.querySelectorAll('thead tr');
+                const lastHeaderRow = headerRows[headerRows.length - 1];
+                if (!lastHeaderRow) return;
+
+                const headers = Array.from(lastHeaderRow.querySelectorAll('th')).map(th => th.textContent.trim());
+                const rows = Array.from(firstTable.querySelectorAll('tbody tr'));
+
+                // 0. 性別 × 年齡層
+                if (headers.includes('age_group_new') && headers.includes('F') && headers.includes('M')) {
+                    let currentPeriod = '';
+                    rows.forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.replace(/\u00a0/g, '').trim());
+                        if (cells.length >= 5) {
+                            if (cells[0] && ['Weekday', 'Weekend', 'Total'].includes(cells[0])) {
+                                currentPeriod = cells[0];
+                            }
+                            if (['Weekday', 'Weekend', 'Total'].includes(currentPeriod) && cells[1] !== '') {
+                                const ageLabel = (cells[1] === '總效果' || cells[1] === 'Total') ? '總計' : cells[1];
+                                data.ageGender[currentPeriod].push({
+                                    age: ageLabel,
+                                    F: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                    M: parseInt(cells[3].replace(/,/g, '')) || 0,
+                                    total: parseInt(cells[4].replace(/,/g, '')) || 0
+                                });
+                            }
+                        }
+                    });
+                }
+                // 1. 旅次目的 (HBO, HBW, NHB)
+                else if (headers.includes('HBO') && headers.includes('HBW')) {
+                    rows.forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
+                        if (cells.length >= 5 && cells[0]) {
+                            const periodLabel = (cells[0] === '總效果' || cells[0] === 'Total') ? '總計' : cells[0];
+                            const totVal = parseInt(cells[4].replace(/,/g, '')) || 0;
+                            if (periodLabel === '總計') data.totalN = totVal;
+                            data.purpose.push({
+                                period: periodLabel,
+                                HBO: parseInt(cells[1].replace(/,/g, '')) || 0,
+                                HBW: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                NHB: parseInt(cells[3].replace(/,/g, '')) || 0,
+                                total: totVal
+                            });
+                        }
+                    });
+                }
+                // 2. 來源縣市 (home_c_name)
+                else if (headers.includes('home_c_name')) {
+                    rows.forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
+                        if (cells.length >= 4 && cells[0]) {
+                            const cityLabel = (cells[0] === '總效果' || cells[0] === 'Total') ? '總計' : cells[0];
+                            data.origin.push({
+                                city: cityLabel,
+                                weekday: parseInt(cells[1].replace(/,/g, '')) || 0,
+                                weekend: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                total: parseInt(cells[3].replace(/,/g, '')) || 0
+                            });
+                        }
+                    });
+                }
+                // 3. 24小時時段 (trip_hour / trip_od_1_hour / trip_od_2_hour)
+                else if (headers.length === 4 && ['trip_hour', 'trip_od_1_hour', 'trip_od_2_hour'].includes(headers[0])) {
+                    const key = headers[0];
+                    if (data.hours[key].length === 0) {
+                        rows.forEach(tr => {
+                            const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
+                            if (cells.length >= 4 && cells[0] !== '') {
+                                const hourLabel = (cells[0] === '總效果' || cells[0] === 'Total') ? '總計' : cells[0];
+                                data.hours[key].push({
+                                    hour: hourLabel,
+                                    weekday: parseInt(cells[1].replace(/,/g, '')) || 0,
+                                    weekend: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                    total: parseInt(cells[3].replace(/,/g, '')) || 0
+                                });
+                            }
+                        });
+                    }
+                }
+                // 4. 旅次目的 x 開始時段
+                else if (headers.includes('trip_purpose_new') && headers.includes('trip_od_1_hour')) {
+                    let currentPurpose = '';
+                    rows.forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.replace(/\u00a0/g, '').trim());
+                        if (cells.length >= 5) {
+                            if (cells[0] && ['HBO', 'HBW', 'NHB', 'Total', '總效果', '總計'].includes(cells[0])) {
+                                currentPurpose = cells[0];
+                            }
+                            if (['HBO', 'HBW', 'NHB'].includes(currentPurpose) && cells[1] !== '') {
+                                const hourLabel = (cells[1] === '總效果' || cells[1] === 'Total') ? '總計' : cells[1];
+                                data.purposeByHour[currentPurpose].push({
+                                    hour: hourLabel,
+                                    weekday: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                    weekend: parseInt(cells[3].replace(/,/g, '')) || 0,
+                                    total: parseInt(cells[4].replace(/,/g, '')) || 0
+                                });
+                            }
+                        }
+                    });
+                }
+                // 5. 旅行時長
+                else if (headers.length === 4 && headers[0] === 'od_dur_minute_flag_new') {
+                    rows.forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
+                        if (cells.length >= 4 && cells[0] !== '') {
+                            const rangeLabel = (cells[0] === '總效果' || cells[0] === 'Total') ? '總計' : cells[0];
+                            data.duration.push({
+                                range: rangeLabel,
+                                weekday: parseInt(cells[1].replace(/,/g, '')) || 0,
+                                weekend: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                total: parseInt(cells[3].replace(/,/g, '')) || 0
+                            });
+                        }
+                    });
+                }
+            });
+
+            return data;
+        }
+
+        // 啟動分析儀表板
+        function startAnalysis() {
+            if (!reportStore.D && !reportStore.O) {
+                showToast('請至少上傳一份 JASP HTML 檔案！', true);
+                return;
+            }
+            renderDashboard();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // 渲染整個儀表板
+        function renderDashboard() {
+            document.getElementById('uploadSection').classList.add('hidden');
+            document.getElementById('resultSection').classList.remove('hidden');
+            document.getElementById('actionButtons').style.display = 'flex';
+
+            // 項目一～六主要以抵達 (D) 為主（若僅上傳 O 則 fallback 顯示 O）
+            const primaryD = reportStore.D || reportStore.O;
+            const dPrefix = reportStore.D ? '抵達' : '離開(替代)';
+
+            const baseTitle = primaryD.reportTitle.replace(/_(抵達|離開)$/, '');
+            document.getElementById('reportMainTitle').textContent = `${baseTitle} - 旅次與停留綜合分析`;
+
+            const dTotal = reportStore.D ? reportStore.D.totalN.toLocaleString() : '未上傳';
+            const oTotal = reportStore.O ? reportStore.O.totalN.toLocaleString() : '未上傳';
+            document.getElementById('reportSubTitle').textContent = `抵達總樣本 (D)：${dTotal} | 離開總樣本 (O)：${oTotal}`;
+
+            if (reportStore.D) {
+                const wD = reportStore.D.purpose.find(r => r.period === 'Weekday')?.total || 0;
+                const eD = reportStore.D.purpose.find(r => r.period === 'Weekend')?.total || 0;
+                document.getElementById('statWeekday').textContent = `${wD.toLocaleString()} / ${eD.toLocaleString()}`;
+            } else {
+                document.getElementById('statWeekday').textContent = '未上傳 D 檔';
+            }
+
+            if (reportStore.O) {
+                const wO = reportStore.O.purpose.find(r => r.period === 'Weekday')?.total || 0;
+                const eO = reportStore.O.purpose.find(r => r.period === 'Weekend')?.total || 0;
+                document.getElementById('statWeekend').textContent = `${wO.toLocaleString()} / ${eO.toLocaleString()}`;
+            } else {
+                document.getElementById('statWeekend').textContent = '未上傳 O 檔';
+            }
+
+            const hasAgeGender = primaryD.ageGender && primaryD.ageGender.Total && primaryD.ageGender.Total.length > 0;
+            const ageGenderSection = document.getElementById('ageGenderSection');
+            const cnNums = ['一', '二', '三', '四', '五', '六', '七', '八'];
+            let secIdx = 0;
+
+            if (hasAgeGender) {
+                ageGenderSection.classList.remove('hidden');
+                document.getElementById('secTitleAge').textContent = `${cnNums[secIdx++]}、${dPrefix}_性別與年齡層分布表（全週 / 平日 / 假日）與佔比圓餅圖`;
+                renderAgeGenderSection(primaryD);
+            } else {
+                ageGenderSection.classList.add('hidden');
+            }
+
+            document.getElementById('purposeSectionTitle').textContent = `${cnNums[secIdx++]}、${dPrefix}_平、假日 旅次目的交叉表與佔比圓餅圖`;
+            document.getElementById('hourSectionTitle').textContent = `${cnNums[secIdx++]}、${dPrefix}_平、假日 24小時旅次分布折線圖與明細表`;
+            document.getElementById('purposeHourSectionTitle').textContent = `${cnNums[secIdx++]}、${dPrefix}_各旅次目的（家其他 / 家工作 / 非家旅次）分時折線圖`;
+            document.getElementById('durationSectionTitle').textContent = `${cnNums[secIdx++]}、${dPrefix}_平、假日 旅行時長分布`;
+            document.getElementById('originSectionTitle').textContent = `${cnNums[secIdx++]}、${dPrefix}_平、假日 旅次來源縣市 (Top 10)`;
+            document.getElementById('doCompareSectionTitle').textContent = `${cnNums[secIdx++]}、抵達／離開與停留分析：平日、假日 抵達／離開時段比較與分時折線圖`;
+            document.getElementById('stayAccSectionTitle').textContent = `${cnNums[secIdx++]}、同時停留旅次累積`;
+
+            renderPurposeTable(primaryD);
+            updateHourChart();
+            updatePurposeHourChart();
+            renderDurationSection(primaryD);
+            renderOriginTable(primaryD);
+            updateDoComparisonSection();
+            updateStayAccumulationSection();
+        }
+
+        // 通用圓餅圖配置生成器
+        function createPieChart(canvasId, existingInstance, labels, values, colors) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (existingInstance) existingInstance.destroy();
+
+            const sum = values.reduce((a, b) => a + b, 0) || 1;
+            return new Chart(ctx, {
+                type: 'pie',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: values,
+                        backgroundColor: colors,
+                        borderColor: '#ffffff',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: {
+                                usePointStyle: true,
+                                font: { family: "'Inter', 'Microsoft JhengHei', sans-serif", size: 11 }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const val = context.parsed;
+                                    const pct = ((val / sum) * 100).toFixed(2);
+                                    return `${context.label}: ${val.toLocaleString()} 次 (${pct}%)`;
+                                }
+                            }
+                        },
+                        datalabels: {
+                            display: function(context) {
+                                const val = context.dataset.data[context.dataIndex];
+                                return (val / sum) >= 0.04;
+                            },
+                            color: '#ffffff',
+                            font: { weight: 'bold', size: 11, family: "'Inter', 'Microsoft JhengHei', sans-serif" },
+                            formatter: function(value) {
+                                return ((value / sum) * 100).toFixed(1) + '%';
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 一、渲染抵達_性別與年齡層
+        function renderAgeGenderSection(dataObj) {
+            const ag = dataObj.ageGender;
+            const totalRows = ag.Total || [];
+            const isTotalLabel = (val) => val === '總計' || val === '總效果';
+            const dataOnly = totalRows.filter(r => !isTotalLabel(r.age));
+            const summaryRow = totalRows.find(r => isTotalLabel(r.age)) || { F: 0, M: 0, total: 1 };
+
+            genderPieChartInstance = createPieChart(
+                'genderPieChart',
+                genderPieChartInstance,
+                ['女性 (F)', '男性 (M)'],
+                [summaryRow.F, summaryRow.M],
+                ['#ec4899', '#3b82f6']
+            );
+
+            agePieChartInstance = createPieChart(
+                'agePieChart',
+                agePieChartInstance,
+                dataOnly.map(r => r.age + ' 歲'),
+                dataOnly.map(r => r.total),
+                ['#6366f1', '#10b981', '#f59e0b', '#8b5cf6', '#64748b']
+            );
+
+            const tablesConfig = [
+                { key: 'Total', title: '全週合計 (Total)' },
+                { key: 'Weekday', title: '平日 (Weekday)' },
+                { key: 'Weekend', title: '假日 (Weekend)' }
+            ];
+
+            let html = `<div id="ageGenderAllTable" class="space-y-6">`;
+            tablesConfig.forEach(cfg => {
+                const rows = ag[cfg.key] || [];
+                if (rows.length === 0) return;
+                const tot = rows.find(r => isTotalLabel(r.age)) || { F: 1, M: 1, total: 1 };
+
+                html += `
+                    <table class="word-table text-right">
+                        <thead>
+                            <tr>
+                                <th class="text-left bg-indigo-50/80 text-indigo-900">${cfg.title}</th>
+                                <th colspan="2" class="text-center">女</th>
+                                <th colspan="2" class="text-center">男</th>
+                                <th colspan="2" class="text-center">總計</th>
+                            </tr>
+                            <tr>
+                                <th class="text-left">年齡層</th>
+                                <th class="text-right">旅次</th>
+                                <th class="text-right">百分比</th>
+                                <th class="text-right">旅次</th>
+                                <th class="text-right">百分比</th>
+                                <th class="text-right">旅次總計</th>
+                                <th class="text-right">總計百分比</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                `;
+
+                rows.forEach(r => {
+                    const isTotal = isTotalLabel(r.age);
+                    const pF = tot.F > 0 ? ((r.F / tot.F) * 100).toFixed(2) + '%' : '0.00%';
+                    const pM = tot.M > 0 ? ((r.M / tot.M) * 100).toFixed(2) + '%' : '0.00%';
+                    const pT = tot.total > 0 ? ((r.total / tot.total) * 100).toFixed(2) + '%' : '0.00%';
+
+                    html += `
+                        <tr class="${isTotal ? 'total-row' : 'hover:bg-slate-50'}">
+                            <td class="text-left font-medium">${isTotal ? '總計' : r.age}</td>
+                            <td>${r.F.toLocaleString()}</td>
+                            <td class="text-slate-500">${pF}</td>
+                            <td>${r.M.toLocaleString()}</td>
+                            <td class="text-slate-500">${pM}</td>
+                            <td class="font-semibold">${r.total.toLocaleString()}</td>
+                            <td class="text-slate-600">${pT}</td>
+                        </tr>
+                    `;
+                });
+                html += `</tbody></table>`;
+            });
+            html += `</div>`;
+            document.getElementById('ageGenderTablesContainer').innerHTML = html;
+        }
+
+        // 二、渲染抵達_旅次目的交叉表與圓餅圖
+        function renderPurposeTable(dataObj) {
+            const container = document.getElementById('purposeTableContainer');
+            const rows = dataObj.purpose;
+            const isTotalLabel = (val) => val === '總計' || val === '總效果';
+
+            const periodMap = {
+                'Weekday': '平日 (Weekday)',
+                'Weekend': '假日 (Weekend)',
+                '總效果': '總計',
+                '總計': '總計'
+            };
+
+            const totalRow = rows.find(r => isTotalLabel(r.period));
+            if (totalRow) {
+                purposePieChartInstance = createPieChart(
+                    'purposePieChart',
+                    purposePieChartInstance,
+                    ['家其他 (HBO)', '家工作 (HBW)', '非家旅次 (NHB)'],
+                    [totalRow.HBO, totalRow.HBW, totalRow.NHB],
+                    ['#3b82f6', '#10b981', '#f43f5e']
+                );
+            }
+
+            let html = `
+                <table id="purposeTable" class="word-table text-right">
+                    <thead>
+                        <tr>
+                            <th rowspan="2" class="text-left w-40">區別 (period_name)</th>
+                            <th colspan="2" class="text-center">家其他 (HBO)</th>
+                            <th colspan="2" class="text-center">家工作 (HBW)</th>
+                            <th colspan="2" class="text-center">非家旅次 (NHB)</th>
+                            <th colspan="2" class="text-center">總計</th>
+                        </tr>
+                        <tr>
+                            <th class="text-right">旅次</th>
+                            <th class="text-right">百分比</th>
+                            <th class="text-right">旅次</th>
+                            <th class="text-right">百分比</th>
+                            <th class="text-right">旅次</th>
+                            <th class="text-right">百分比</th>
+                            <th class="text-right">旅次總計</th>
+                            <th class="text-right">總計百分比</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            rows.forEach(r => {
+                const isTotal = isTotalLabel(r.period);
+                const pHBO = r.total > 0 ? ((r.HBO / r.total) * 100).toFixed(2) + '%' : '0.00%';
+                const pHBW = r.total > 0 ? ((r.HBW / r.total) * 100).toFixed(2) + '%' : '0.00%';
+                const pNHB = r.total > 0 ? ((r.NHB / r.total) * 100).toFixed(2) + '%' : '0.00%';
+
+                html += `
+                    <tr class="${isTotal ? 'total-row' : 'hover:bg-slate-50'}">
+                        <td class="text-left font-medium">${isTotal ? '總計' : (periodMap[r.period] || r.period)}</td>
+                        <td>${r.HBO.toLocaleString()}</td>
+                        <td class="text-slate-500">${pHBO}</td>
+                        <td>${r.HBW.toLocaleString()}</td>
+                        <td class="text-slate-500">${pHBW}</td>
+                        <td>${r.NHB.toLocaleString()}</td>
+                        <td class="text-slate-500">${pNHB}</td>
+                        <td class="font-semibold">${r.total.toLocaleString()}</td>
+                        <td class="text-slate-600">100.00%</td>
+                    </tr>
+                `;
+            });
+
+            html += `</tbody></table>`;
+            container.innerHTML = html;
+        }
+
+        // 三、更新抵達_24小時旅次分布折線圖與明細表
+        function updateHourChart() {
+            const primaryD = reportStore.D || reportStore.O;
+            const metric = document.getElementById('hourMetricSelect').value;
+            const mode = document.getElementById('chartModeSelect').value;
+            const rawRows = primaryD.hours[metric] || [];
+            const isTotalLabel = (val) => val === '總計' || val === '總效果';
+
+            const dataRows = rawRows.filter(r => !isTotalLabel(r.hour));
+            const totalRow = rawRows.find(r => isTotalLabel(r.hour)) || { weekday: 1, weekend: 1, total: 1 };
+
+            const labels = dataRows.map(r => `${r.hour}時`);
+            const weekdayData = dataRows.map(r => mode === 'count' ? r.weekday : Number(((r.weekday / totalRow.weekday) * 100).toFixed(2)));
+            const weekendData = dataRows.map(r => mode === 'count' ? r.weekend : Number(((r.weekend / totalRow.weekend) * 100).toFixed(2)));
+
+            const ctx = document.getElementById('hourLineChart').getContext('2d');
+            if (hourChartInstance) hourChartInstance.destroy();
+
+            hourChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '平日 (Weekday)',
+                            data: weekdayData,
+                            borderColor: '#4f46e5',
+                            backgroundColor: 'rgba(79, 70, 229, 0.1)',
+                            borderWidth: 2.5,
+                            pointRadius: 3.5,
+                            tension: 0.3,
+                            fill: true
+                        },
+                        {
+                            label: '假日 (Weekend)',
+                            data: weekendData,
+                            borderColor: '#f59e0b',
+                            backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                            borderWidth: 2.5,
+                            pointRadius: 3.5,
+                            tension: 0.3,
+                            fill: true
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top', labels: { usePointStyle: true } },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let val = context.parsed.y;
+                                    return `${context.dataset.label}: ${mode === 'count' ? val.toLocaleString() + ' 次' : val + '%'}`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#e2e8f0' },
+                            ticks: { callback: v => mode === 'count' ? v.toLocaleString() : v + '%' }
+                        },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+
+            renderHourTable(rawRows, totalRow);
+        }
+
+        function renderHourTable(rows, totalRow) {
+            const container = document.getElementById('hourTableContainer');
+            const isTotalLabel = (val) => val === '總計' || val === '總效果';
+            let html = `
+                <table id="hourDetailTable" class="word-table text-right text-xs">
+                    <thead>
+                        <tr>
+                            <th class="text-left">時段 (小時)</th>
+                            <th>平日 (Weekday) 旅次</th>
+                            <th>平日 (Weekday) 百分比</th>
+                            <th>假日 (Weekend) 旅次</th>
+                            <th>假日 (Weekend) 百分比</th>
+                            <th>總計旅次</th>
+                            <th>總計百分比</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            rows.forEach(r => {
+                const isTotal = isTotalLabel(r.hour);
+                const pW = totalRow.weekday > 0 ? ((r.weekday / totalRow.weekday) * 100).toFixed(2) + '%' : '0.00%';
+                const pE = totalRow.weekend > 0 ? ((r.weekend / totalRow.weekend) * 100).toFixed(2) + '%' : '0.00%';
+                const pT = totalRow.total > 0 ? ((r.total / totalRow.total) * 100).toFixed(2) + '%' : '0.00%';
+
+                html += `
+                    <tr class="${isTotal ? 'total-row' : 'hover:bg-slate-50'}">
+                        <td class="text-left font-medium">${isTotal ? '總計' : r.hour + ':00 - ' + r.hour + ':59'}</td>
+                        <td>${r.weekday.toLocaleString()}</td>
+                        <td class="text-slate-500">${pW}</td>
+                        <td>${r.weekend.toLocaleString()}</td>
+                        <td class="text-slate-500">${pE}</td>
+                        <td class="font-semibold">${r.total.toLocaleString()}</td>
+                        <td class="text-slate-600">${pT}</td>
+                    </tr>
+                `;
+            });
+
+            html += `</tbody></table>`;
+            container.innerHTML = html;
+        }
+
+        // 四、更新抵達_各旅次目的分時折線圖
+        function updatePurposeHourChart() {
+            const primaryD = reportStore.D || reportStore.O;
+            const period = document.getElementById('purposePeriodSelect').value;
+            const isTotalLabel = (val) => val === '總計' || val === '總效果';
+            const hboRows = (primaryD.purposeByHour.HBO || []).filter(r => !isTotalLabel(r.hour));
+            const hbwRows = (primaryD.purposeByHour.HBW || []).filter(r => !isTotalLabel(r.hour));
+            const nhbRows = (primaryD.purposeByHour.NHB || []).filter(r => !isTotalLabel(r.hour));
+
+            const labels = hboRows.map(r => `${r.hour}時`);
+            const ctx = document.getElementById('purposeHourChart').getContext('2d');
+            if (purposeHourChartInstance) purposeHourChartInstance.destroy();
+
+            purposeHourChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '家其他 (HBO)',
+                            data: hboRows.map(r => r[period]),
+                            borderColor: '#3b82f6',
+                            backgroundColor: '#3b82f6',
+                            borderWidth: 2,
+                            pointRadius: 3,
+                            tension: 0.3
+                        },
+                        {
+                            label: '家工作 (HBW)',
+                            data: hbwRows.map(r => r[period]),
+                            borderColor: '#10b981',
+                            backgroundColor: '#10b981',
+                            borderWidth: 2,
+                            pointRadius: 3,
+                            tension: 0.3
+                        },
+                        {
+                            label: '非家旅次 (NHB)',
+                            data: nhbRows.map(r => r[period]),
+                            borderColor: '#f43f5e',
+                            backgroundColor: '#f43f5e',
+                            borderWidth: 2,
+                            pointRadius: 3,
+                            tension: 0.3
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: { position: 'top', labels: { usePointStyle: true } } },
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: '#e2e8f0' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+        }
+
+        // 五、渲染抵達_旅行時長分布
+        function renderDurationSection(dataObj) {
+            const rows = dataObj.duration || [];
+            const isTotalLabel = (val) => val === '總計' || val === '總效果';
+            const dataRows = rows.filter(r => !isTotalLabel(r.range));
+            const totalRow = rows.find(r => isTotalLabel(r.range)) || { weekday: 1, weekend: 1, total: 1 };
+
+            const ctx = document.getElementById('durationChart').getContext('2d');
+            if (durationChartInstance) durationChartInstance.destroy();
+
+            durationChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: dataRows.map(r => r.range + '分'),
+                    datasets: [
+                        {
+                            label: '平日 (Weekday) %',
+                            data: dataRows.map(r => ((r.weekday / totalRow.weekday) * 100).toFixed(1)),
+                            borderColor: '#6366f1',
+                            borderWidth: 2,
+                            tension: 0.3
+                        },
+                        {
+                            label: '假日 (Weekend) %',
+                            data: dataRows.map(r => ((r.weekend / totalRow.weekend) * 100).toFixed(1)),
+                            borderColor: '#ec4899',
+                            borderWidth: 2,
+                            tension: 0.3
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'top', labels: { usePointStyle: true } } },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { callback: v => v + '%' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+
+            let html = `
+                <table id="durationTable" class="word-table text-right text-xs">
+                    <thead>
+                        <tr>
+                            <th class="text-left">停留區間(分)</th>
+                            <th>平日 (Weekday)</th>
+                            <th>假日 (Weekend)</th>
+                            <th>總計</th>
+                            <th>佔比</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            rows.forEach(r => {
+                const isTotal = isTotalLabel(r.range);
+                const pct = totalRow.total > 0 ? ((r.total / totalRow.total) * 100).toFixed(2) + '%' : '0%';
+                html += `
+                    <tr class="${isTotal ? 'total-row' : ''}">
+                        <td class="text-left font-medium">${isTotal ? '總計' : r.range}</td>
+                        <td>${r.weekday.toLocaleString()}</td>
+                        <td>${r.weekend.toLocaleString()}</td>
+                        <td class="font-semibold">${r.total.toLocaleString()}</td>
+                        <td class="text-slate-500">${pct}</td>
+                    </tr>
+                `;
+            });
+            html += `</tbody></table>`;
+            document.getElementById('durationTableContainer').innerHTML = html;
+        }
+
+        // 六、渲染抵達_來源縣市 (Top 10)
+        function renderOriginTable(dataObj) {
+            const rows = dataObj.origin || [];
+            const isTotalLabel = (val) => val === '總計' || val === '總效果';
+            const totalRow = rows.find(r => isTotalLabel(r.city)) || { weekday: 0, weekend: 0, total: 1 };
+            const nonTotal = rows.filter(r => !isTotalLabel(r.city)).sort((a, b) => b.total - a.total);
+            
+            const top3 = nonTotal.slice(0, 3);
+            const othersSum = nonTotal.slice(3).reduce((acc, cur) => acc + cur.total, 0);
+            const pieLabels = top3.map(r => r.city);
+            const pieValues = top3.map(r => r.total);
+            if (othersSum > 0) {
+                pieLabels.push('其他縣市');
+                pieValues.push(othersSum);
+            }
+            originPieChartInstance = createPieChart(
+                'originPieChart',
+                originPieChartInstance,
+                pieLabels,
+                pieValues,
+                ['#4f46e5', '#10b981', '#f59e0b', '#94a3b8']
+            );
+
+            const sortedData = nonTotal.slice(0, 10);
+            const existingTotalRow = rows.find(r => isTotalLabel(r.city));
+            if (existingTotalRow) sortedData.push(existingTotalRow);
+
+            let html = `
+                <table id="originTable" class="word-table text-right text-xs">
+                    <thead>
+                        <tr>
+                            <th class="text-left">來源縣市</th>
+                            <th>平日 (Weekday)</th>
+                            <th>假日 (Weekend)</th>
+                            <th>總計旅次</th>
+                            <th>佔比</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            sortedData.forEach(r => {
+                const isTotal = isTotalLabel(r.city);
+                const pct = totalRow.total > 0 ? ((r.total / totalRow.total) * 100).toFixed(2) + '%' : '0%';
+                html += `
+                    <tr class="${isTotal ? 'total-row' : ''}">
+                        <td class="text-left font-medium">${isTotal ? '總計' : r.city}</td>
+                        <td>${r.weekday.toLocaleString()}</td>
+                        <td>${r.weekend.toLocaleString()}</td>
+                        <td class="font-semibold">${r.total.toLocaleString()}</td>
+                        <td class="text-slate-500">${pct}</td>
+                    </tr>
+                `;
+            });
+            html += `</tbody></table>`;
+            document.getElementById('originTableContainer').innerHTML = html;
+        }
+
+        // 輔助函數：取得 24 小時 D 與 O 合併陣列
+        function getHourlyDOSeries(metricKey = 'trip_hour') {
+            const isTotalLabel = (val) => val === '總計' || val === '總效果';
+            const dRows = (reportStore.D?.hours[metricKey] || []).filter(r => !isTotalLabel(r.hour));
+            const oRows = (reportStore.O?.hours[metricKey] || []).filter(r => !isTotalLabel(r.hour));
+
+            const series = [];
+            for (let h = 0; h < 24; h++) {
+                const hStr = String(h);
+                const dItem = dRows.find(r => r.hour === hStr) || { weekday: 0, weekend: 0, total: 0 };
+                const oItem = oRows.find(r => r.hour === hStr) || { weekday: 0, weekend: 0, total: 0 };
+                series.push({
+                    hour: h,
+                    dWeekday: dItem.weekday,
+                    dWeekend: dItem.weekend,
+                    dTotal: dItem.total,
+                    oWeekday: oItem.weekday,
+                    oWeekend: oItem.weekend,
+                    oTotal: oItem.total
+                });
+            }
+            return series;
+        }
+
+        // 七、抵達／離開與停留分析：平日、假日 抵達／離開時段比較、分時折線圖
+        function updateDoComparisonSection() {
+            const warningEl = document.getElementById('doMissingWarning');
+            if (!reportStore.D || !reportStore.O) {
+                warningEl.classList.remove('hidden');
+            } else {
+                warningEl.classList.add('hidden');
+            }
+
+            const metric = document.getElementById('doMetricSelect').value;
+            const series = getHourlyDOSeries(metric);
+            const labels = series.map(s => `${s.hour}`);
+
+            const ctx = document.getElementById('doCompareLineChart').getContext('2d');
+            if (doCompareChartInstance) doCompareChartInstance.destroy();
+
+            // 對應附圖樣式：平日_抵達、假日_抵達、平日_離開、假日_離開
+            doCompareChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '平日_抵達 (D)',
+                            data: series.map(s => s.dWeekday),
+                            borderColor: '#3b82f6',
+                            backgroundColor: '#3b82f6',
+                            borderWidth: 2.5,
+                            pointRadius: 3,
+                            tension: 0.25
+                        },
+                        {
+                            label: '假日_抵達 (D)',
+                            data: series.map(s => s.dWeekend),
+                            borderColor: '#f97316',
+                            backgroundColor: '#f97316',
+                            borderWidth: 2.5,
+                            pointRadius: 3,
+                            tension: 0.25
+                        },
+                        {
+                            label: '平日_離開 (O)',
+                            data: series.map(s => s.oWeekday),
+                            borderColor: '#9ca3af',
+                            backgroundColor: '#9ca3af',
+                            borderWidth: 2.5,
+                            pointRadius: 3,
+                            tension: 0.25
+                        },
+                        {
+                            label: '假日_離開 (O)',
+                            data: series.map(s => s.oWeekend),
+                            borderColor: '#eab308',
+                            backgroundColor: '#eab308',
+                            borderWidth: 2.5,
+                            pointRadius: 3,
+                            tension: 0.25
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                            labels: { usePointStyle: true, padding: 16 }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: (items) => `${items[0].label}:00 - ${items[0].label}:59`,
+                                label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y.toLocaleString()} 次`
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#e2e8f0' },
+                            ticks: { callback: v => v.toLocaleString() }
+                        },
+                        x: {
+                            grid: { display: false },
+                            title: { display: true, text: '時段 (小時)', font: { size: 11 } }
+                        }
+                    }
+                }
+            });
+
+            // 渲染平日、假日 抵達／離開時段比較表
+            const totDW = series.reduce((a, b) => a + b.dWeekday, 0);
+            const totOW = series.reduce((a, b) => a + b.oWeekday, 0);
+            const totDE = series.reduce((a, b) => a + b.dWeekend, 0);
+            const totOE = series.reduce((a, b) => a + b.oWeekend, 0);
+
+            let html = `
+                <table id="doComparisonTable" class="word-table text-right text-xs">
+                    <thead>
+                        <tr>
+                            <th rowspan="2" class="text-left">時段</th>
+                            <th colspan="3" class="text-center bg-indigo-50/70 text-indigo-900">平日 (Weekday) 抵達／離開比較</th>
+                            <th colspan="3" class="text-center bg-amber-50/70 text-amber-900">假日 (Weekend) 抵達／離開比較</th>
+                        </tr>
+                        <tr>
+                            <th>平日_抵達 (D)</th>
+                            <th>平日_離開 (O)</th>
+                            <th>平日淨變化 (D-O)</th>
+                            <th>假日_抵達 (D)</th>
+                            <th>假日_離開 (O)</th>
+                            <th>假日淨變化 (D-O)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            series.forEach(s => {
+                const diffW = s.dWeekday - s.oWeekday;
+                const diffE = s.dWeekend - s.oWeekend;
+                const diffWClass = diffW > 0 ? 'text-emerald-600 font-semibold' : (diffW < 0 ? 'text-rose-600' : 'text-slate-500');
+                const diffEClass = diffE > 0 ? 'text-emerald-600 font-semibold' : (diffE < 0 ? 'text-rose-600' : 'text-slate-500');
+
+                html += `
+                    <tr class="hover:bg-slate-50">
+                        <td class="text-left font-medium">${s.hour}:00 - ${s.hour}:59</td>
+                        <td>${s.dWeekday.toLocaleString()}</td>
+                        <td>${s.oWeekday.toLocaleString()}</td>
+                        <td class="${diffWClass}">${diffW > 0 ? '+' : ''}${diffW.toLocaleString()}</td>
+                        <td>${s.dWeekend.toLocaleString()}</td>
+                        <td>${s.oWeekend.toLocaleString()}</td>
+                        <td class="${diffEClass}">${diffE > 0 ? '+' : ''}${diffE.toLocaleString()}</td>
+                    </tr>
+                `;
+            });
+
+            const totDiffW = totDW - totOW;
+            const totDiffE = totDE - totOE;
+
+            html += `
+                    <tr class="total-row">
+                        <td class="text-left">總計</td>
+                        <td>${totDW.toLocaleString()}</td>
+                        <td>${totOW.toLocaleString()}</td>
+                        <td>${totDiffW > 0 ? '+' : ''}${totDiffW.toLocaleString()}</td>
+                        <td>${totDE.toLocaleString()}</td>
+                        <td>${totOE.toLocaleString()}</td>
+                        <td>${totDiffE > 0 ? '+' : ''}${totDiffE.toLocaleString()}</td>
+                    </tr>
+                </tbody></table>
+            `;
+            document.getElementById('doComparisonTableContainer').innerHTML = html;
+        }
+
+        // 八、同時停留旅次累積（支援全週合計 / 僅平日 / 僅假日）
+        function updateStayAccumulationSection() {
+            const period = document.getElementById('stayPeriodSelect').value; // 'total', 'weekday', 'weekend'
+            const series = getHourlyDOSeries('trip_hour');
+
+            // 計算每小時抵達(D)、離開(O)、淨增減(D-O)與原始累加值
+            let running = 0;
+            let minRunning = 0;
+            const rawCalc = series.map(s => {
+                let dVal = 0, oVal = 0;
+                if (period === 'weekday') {
+                    dVal = s.dWeekday;
+                    oVal = s.oWeekday;
+                } else if (period === 'weekend') {
+                    dVal = s.dWeekend;
+                    oVal = s.oWeekend;
+                } else {
+                    dVal = s.dTotal;
+                    oVal = s.oTotal;
+                }
+                const net = dVal - oVal;
+                running += net;
+                if (running < minRunning) minRunning = running;
+                return { hour: s.hour, dVal, oVal, net, rawCum: running };
+            });
+
+            // 校正基準值（若累積過程出現負值，將最低點平移至 0 作為夜間留駐基數）
+            const baseOffset = minRunning < 0 ? Math.abs(minRunning) : 0;
+            const stayData = rawCalc.map(item => ({
+                ...item,
+                stayAccumulated: item.rawCum + baseOffset
+            }));
+
+            const maxStay = Math.max(...stayData.map(d => d.stayAccumulated), 1);
+            const periodLabelMap = {
+                total: '全週合計 (Total)',
+                weekday: '僅平日 (Weekday)',
+                weekend: '僅假日 (Weekend)'
+            };
+
+            const ctx = document.getElementById('stayAccumulationChart').getContext('2d');
+            if (stayAccumulationChartInstance) stayAccumulationChartInstance.destroy();
+
+            stayAccumulationChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: stayData.map(d => `${d.hour}時`),
+                    datasets: [
+                        {
+                            label: `同時停留旅次累積 - ${periodLabelMap[period]}`,
+                            data: stayData.map(d => d.stayAccumulated),
+                            borderColor: '#0d9488',
+                            backgroundColor: 'rgba(13, 148, 136, 0.15)',
+                            borderWidth: 3,
+                            pointRadius: 4,
+                            pointBackgroundColor: '#0d9488',
+                            tension: 0.3,
+                            fill: true
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top', labels: { usePointStyle: true } },
+                        tooltip: {
+                            callbacks: {
+                                label: (ctx) => `同時停留累積：${ctx.parsed.y.toLocaleString()} 人次`
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#e2e8f0' },
+                            ticks: { callback: v => v.toLocaleString() }
+                        },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+
+            // 渲染同時停留累積明細表
+            let html = `
+                <table id="stayAccumulationTable" class="word-table text-right text-xs">
+                    <thead>
+                        <tr>
+                            <th class="text-left">時段 (${periodLabelMap[period]})</th>
+                            <th>抵達旅次 (D)</th>
+                            <th>離開旅次 (O)</th>
+                            <th>時段淨增減 (D - O)</th>
+                            <th>同時停留旅次累積</th>
+                            <th>佔尖峰停留比例</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            stayData.forEach(row => {
+                const netClass = row.net > 0 ? 'text-emerald-600 font-semibold' : (row.net < 0 ? 'text-rose-600' : 'text-slate-500');
+                const peakRatio = ((row.stayAccumulated / maxStay) * 100).toFixed(1) + '%';
+                html += `
+                    <tr class="hover:bg-slate-50">
+                        <td class="text-left font-medium">${row.hour}:00 - ${row.hour}:59</td>
+                        <td>${row.dVal.toLocaleString()}</td>
+                        <td>${row.oVal.toLocaleString()}</td>
+                        <td class="${netClass}">${row.net > 0 ? '+' : ''}${row.net.toLocaleString()}</td>
+                        <td class="font-bold text-teal-800 bg-teal-50/40">${row.stayAccumulated.toLocaleString()}</td>
+                        <td class="text-slate-500">${peakRatio}</td>
+                    </tr>
+                `;
+            });
+
+            const sumD = stayData.reduce((a, b) => a + b.dVal, 0);
+            const sumO = stayData.reduce((a, b) => a + b.oVal, 0);
+            const sumNet = sumD - sumO;
+
+            html += `
+                    <tr class="total-row">
+                        <td class="text-left">總計 / 尖峰最大停留</td>
+                        <td>${sumD.toLocaleString()}</td>
+                        <td>${sumO.toLocaleString()}</td>
+                        <td>${sumNet > 0 ? '+' : ''}${sumNet.toLocaleString()}</td>
+                        <td class="text-teal-900">尖峰：${maxStay.toLocaleString()}</td>
+                        <td>100.0%</td>
+                    </tr>
+                </tbody></table>
+            `;
+            document.getElementById('stayAccumulationTableContainer').innerHTML = html;
+        }
+
+        // 工具函數：複製表格 HTML 到剪貼簿
+        function copyTable(tableId) {
+            const el = document.getElementById(tableId);
+            if (!el) return;
+
+            const range = document.createRange();
+            range.selectNode(el);
+            window.getSelection().removeAllRanges();
+            window.getSelection().addRange(range);
+            try {
+                document.execCommand('copy');
+                showToast('已複製表格！可直接貼上至 Word 或 Excel');
+            } catch (err) {
+                showToast('複製失敗，請手動選取表格複製', true);
+            }
+            window.getSelection().removeAllRanges();
+        }
+
+        // 工具函數：下載圖表為 PNG
+        function downloadChartImage(canvasId, fileName) {
+            const canvas = document.getElementById(canvasId);
+            if (!canvas) return;
+            const link = document.createElement('a');
+            link.download = fileName;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+            showToast(`已下載圖表：${fileName}`);
+        }
+
+        // 匯出完整八大項目 Word (.doc) 報表
+        function exportToWord() {
+            const primaryD = reportStore.D || reportStore.O;
+            if (!primaryD) return;
+
+            const baseTitle = primaryD.reportTitle.replace(/_(抵達|離開)$/, '');
+            const hasAgeGender = primaryD.ageGender && primaryD.ageGender.Total && primaryD.ageGender.Total.length > 0;
+            const cnNums = ['一', '二', '三', '四', '五', '六', '七', '八'];
+            let idx = 0;
+
+            let ageGenderHtml = '';
+            if (hasAgeGender) {
+                const genderPieImg = document.getElementById('genderPieChart').toDataURL('image/png');
+                const agePieImg = document.getElementById('agePieChart').toDataURL('image/png');
+                const ageTablesHtml = document.getElementById('ageGenderAllTable').innerHTML;
+                ageGenderHtml = `
+                    <h2>${cnNums[idx++]}、抵達_性別與年齡層分布表（全週 / 平日 / 假日）與圓餅圖</h2>
+                    <div class="chart-box">
+                        <img src="${genderPieImg}" width="290" />
+                        <img src="${agePieImg}" width="290" />
+                    </div>
+                    ${ageTablesHtml}
+                `;
+            }
+
+            const purposeTableHtml = document.getElementById('purposeTable').outerHTML;
+            const purposePieImg = document.getElementById('purposePieChart').toDataURL('image/png');
+            const hourTableHtml = document.getElementById('hourDetailTable').outerHTML;
+            const durationTableHtml = document.getElementById('durationTable').outerHTML;
+            const originTableHtml = document.getElementById('originTable').outerHTML;
+            const originPieImg = document.getElementById('originPieChart').toDataURL('image/png');
+
+            const hourChartImg = document.getElementById('hourLineChart').toDataURL('image/png');
+            const purposeChartImg = document.getElementById('purposeHourChart').toDataURL('image/png');
+
+            const doCompareChartImg = document.getElementById('doCompareLineChart').toDataURL('image/png');
+            const doCompareTableHtml = document.getElementById('doComparisonTable').outerHTML;
+
+            const stayChartImg = document.getElementById('stayAccumulationChart').toDataURL('image/png');
+            const stayTableHtml = document.getElementById('stayAccumulationTable').outerHTML;
+            const stayPeriodText = document.getElementById('stayPeriodSelect').selectedOptions[0].text;
+
+            const wordHtml = `
+                <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+                <head>
+                    <meta charset='utf-8'>
+                    <title>${baseTitle}</title>
+                    <style>
+                        body { font-family: "Microsoft JhengHei", "微軟正黑體", sans-serif; font-size: 11pt; }
+                        h1 { font-size: 18pt; color: #1e293b; border-bottom: 2px solid #4f46e5; padding-bottom: 6px; }
+                        h2 { font-size: 14pt; color: #334155; margin-top: 22px; page-break-after: avoid; }
+                        table { border-collapse: collapse; width: 100%; margin-top: 10px; margin-bottom: 16px; font-size: 9.5pt; }
+                        th, td { border: 1px solid #64748b; padding: 5px 7px; text-align: right; }
+                        th { background-color: #f1f5f9; font-weight: bold; }
+                        td:first-child, th:first-child { text-align: left; }
+                        tr.total-row td { font-weight: bold; background-color: #f8fafc; }
+                        .chart-box { text-align: center; margin: 14px 0; }
+                    </style>
+                </head>
+                <body>
+                    <h1>${baseTitle} - 抵達(D)與離開(O)統計分析報表</h1>
+                    <p>抵達資料來源：${reportStore.D ? reportStore.D.fileName : '未提供'} | 離開資料來源：${reportStore.O ? reportStore.O.fileName : '未提供'}</p>
+
+                    ${ageGenderHtml}
+                    
+                    <h2>${cnNums[idx++]}、抵達_平、假日 旅次目的交叉表與佔比圓餅圖</h2>
+                    ${purposeTableHtml}
+                    <div class="chart-box">
+                        <img src="${purposePieImg}" width="420" />
+                    </div>
+
+                    <h2>${cnNums[idx++]}、抵達_平、假日 24小時旅次分布折線圖與明細表</h2>
+                    <div class="chart-box">
+                        <img src="${hourChartImg}" width="600" />
+                    </div>
+                    ${hourTableHtml}
+
+                    <h2>${cnNums[idx++]}、抵達_各旅次目的（家其他 / 家工作 / 非家旅次）分時折線圖</h2>
+                    <div class="chart-box">
+                        <img src="${purposeChartImg}" width="600" />
+                    </div>
+
+                    <h2>${cnNums[idx++]}、抵達_平、假日 旅行時長分布</h2>
+                    ${durationTableHtml}
+
+                    <h2>${cnNums[idx++]}、抵達_平、假日 旅次來源縣市 (Top 10)</h2>
+                    <div class="chart-box">
+                        <img src="${originPieImg}" width="420" />
+                    </div>
+                    ${originTableHtml}
+
+                    <h2>${cnNums[idx++]}、抵達／離開與停留分析：平日、假日 抵達／離開時段比較與分時折線圖</h2>
+                    <div class="chart-box">
+                        <img src="${doCompareChartImg}" width="600" />
+                    </div>
+                    ${doCompareTableHtml}
+
+                    <h2>${cnNums[idx++]}、同時停留旅次累積 (${stayPeriodText})</h2>
+                    <div class="chart-box">
+                        <img src="${stayChartImg}" width="600" />
+                    </div>
+                    ${stayTableHtml}
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${baseTitle}_抵達離開完整報表.doc`;
+            link.click();
+            URL.revokeObjectURL(url);
+            showToast('完整 Word (.doc) 報表已開始下載！');
+        }
+
+        // 載入「V_202403_D_屏科大」與「V_202403_O_屏科大」真實雙檔範例數據
+        function loadSamplePairData() {
+            reportStore.D = {
+                type: 'D',
+                fileName: 'V_202403_D_屏科大.html (範例)',
+                reportTitle: '2024年3月_屏科大_抵達',
+                totalN: 60716,
+                ageGender: {
+                    Weekday: [
+                        { age: '18-22', F: 5440, M: 8078, total: 13518 },
+                        { age: '23-39', F: 3830, M: 3831, total: 7661 },
+                        { age: '40-64', F: 11967, M: 9206, total: 21173 },
+                        { age: '65-74', F: 626, M: 647, total: 1273 },
+                        { age: 'over75', F: 113, M: 68, total: 181 },
+                        { age: '總計', F: 21976, M: 21830, total: 43806 }
+                    ],
+                    Weekend: [
+                        { age: '18-22', F: 1337, M: 2675, total: 4012 },
+                        { age: '23-39', F: 1727, M: 2047, total: 3774 },
+                        { age: '40-64', F: 4583, M: 3726, total: 8309 },
+                        { age: '65-74', F: 396, M: 309, total: 705 },
+                        { age: 'over75', F: 44, M: 66, total: 110 },
+                        { age: '總計', F: 8087, M: 8823, total: 16910 }
+                    ],
+                    Total: [
+                        { age: '18-22', F: 6777, M: 10753, total: 17530 },
+                        { age: '23-39', F: 5557, M: 5878, total: 11435 },
+                        { age: '40-64', F: 16550, M: 12932, total: 29482 },
+                        { age: '65-74', F: 1022, M: 956, total: 1978 },
+                        { age: 'over75', F: 157, M: 134, total: 291 },
+                        { age: '總計', F: 30063, M: 30653, total: 60716 }
+                    ]
+                },
+                purpose: [
+                    { period: 'Weekday', HBO: 16410, HBW: 7261, NHB: 20135, total: 43806 },
+                    { period: 'Weekend', HBO: 6562, HBW: 1400, NHB: 8948, total: 16910 },
+                    { period: '總計', HBO: 22972, HBW: 8661, NHB: 29083, total: 60716 }
+                ],
+                origin: [
+                    { city: '屏東縣', weekday: 40150, weekend: 14160, total: 54310 },
+                    { city: '高雄市', weekday: 2473, weekend: 1578, total: 4051 },
+                    { city: '臺南市', weekday: 559, weekend: 401, total: 960 },
+                    { city: '臺中市', weekday: 262, weekend: 211, total: 473 },
+                    { city: '新北市', weekday: 88, weekend: 113, total: 201 },
+                    { city: '桃園市', weekday: 65, weekend: 84, total: 149 },
+                    { city: '雲林縣', weekday: 54, weekend: 55, total: 109 },
+                    { city: '臺北市', weekday: 38, weekend: 38, total: 76 },
+                    { city: '臺東縣', weekday: 20, weekend: 48, total: 68 },
+                    { city: '彰化縣', weekday: 9, weekend: 47, total: 56 },
+                    { city: '總計', weekday: 43806, weekend: 16910, total: 60716 }
+                ],
+                hours: {
+                    trip_hour: [
+                        { hour: '0', weekday: 596, weekend: 356, total: 952 }, { hour: '1', weekday: 498, weekend: 319, total: 817 },
+                        { hour: '2', weekday: 494, weekend: 289, total: 783 }, { hour: '3', weekday: 397, weekend: 233, total: 630 },
+                        { hour: '4', weekday: 357, weekend: 224, total: 581 }, { hour: '5', weekday: 433, weekend: 198, total: 631 },
+                        { hour: '6', weekday: 676, weekend: 366, total: 1042 }, { hour: '7', weekday: 1608, weekend: 766, total: 2374 },
+                        { hour: '8', weekday: 3755, weekend: 1257, total: 5012 }, { hour: '9', weekday: 3255, weekend: 913, total: 4168 },
+                        { hour: '10', weekday: 3473, weekend: 1008, total: 4481 }, { hour: '11', weekday: 1925, weekend: 842, total: 2767 },
+                        { hour: '12', weekday: 2870, weekend: 1068, total: 3938 }, { hour: '13', weekday: 5584, weekend: 1138, total: 6722 },
+                        { hour: '14', weekday: 2000, weekend: 1089, total: 3089 }, { hour: '15', weekday: 2993, weekend: 991, total: 3984 },
+                        { hour: '16', weekday: 1848, weekend: 968, total: 2816 }, { hour: '17', weekday: 2955, weekend: 885, total: 3840 },
+                        { hour: '18', weekday: 2315, weekend: 727, total: 3042 }, { hour: '19', weekday: 1579, weekend: 756, total: 2335 },
+                        { hour: '20', weekday: 1357, weekend: 756, total: 2113 }, { hour: '21', weekday: 1148, weekend: 698, total: 1846 },
+                        { hour: '22', weekday: 918, weekend: 612, total: 1530 }, { hour: '23', weekday: 772, weekend: 451, total: 1223 },
+                        { hour: '總計', weekday: 43806, weekend: 16910, total: 60716 }
+                    ],
+                    trip_od_1_hour: [
+                        { hour: '0', weekday: 593, weekend: 345, total: 938 }, { hour: '1', weekday: 490, weekend: 320, total: 810 },
+                        { hour: '2', weekday: 474, weekend: 277, total: 751 }, { hour: '3', weekday: 379, weekend: 236, total: 615 },
+                        { hour: '4', weekday: 366, weekend: 210, total: 576 }, { hour: '5', weekday: 464, weekend: 232, total: 696 },
+                        { hour: '6', weekday: 971, weekend: 593, total: 1564 }, { hour: '7', weekday: 1829, weekend: 966, total: 2795 },
+                        { hour: '8', weekday: 3642, weekend: 1002, total: 4644 }, { hour: '9', weekday: 3079, weekend: 853, total: 3932 },
+                        { hour: '10', weekday: 3448, weekend: 982, total: 4430 }, { hour: '11', weekday: 1982, weekend: 883, total: 2865 },
+                        { hour: '12', weekday: 2927, weekend: 1085, total: 4012 }, { hour: '13', weekday: 5449, weekend: 1178, total: 6627 },
+                        { hour: '14', weekday: 2010, weekend: 1060, total: 3070 }, { hour: '15', weekday: 2963, weekend: 994, total: 3957 },
+                        { hour: '16', weekday: 2075, weekend: 946, total: 3021 }, { hour: '17', weekday: 2847, weekend: 856, total: 3703 },
+                        { hour: '18', weekday: 2128, weekend: 756, total: 2884 }, { hour: '19', weekday: 1580, weekend: 755, total: 2335 },
+                        { hour: '20', weekday: 1353, weekend: 782, total: 2135 }, { hour: '21', weekday: 1101, weekend: 666, total: 1767 },
+                        { hour: '22', weekday: 921, weekend: 506, total: 1427 }, { hour: '23', weekday: 735, weekend: 427, total: 1162 },
+                        { hour: '總計', weekday: 43806, weekend: 16910, total: 60716 }
+                    ],
+                    trip_od_2_hour: [
+                        { hour: '0', weekday: 569, weekend: 370, total: 939 }, { hour: '1', weekday: 480, weekend: 333, total: 813 },
+                        { hour: '2', weekday: 492, weekend: 273, total: 765 }, { hour: '3', weekday: 396, weekend: 235, total: 631 },
+                        { hour: '4', weekday: 374, weekend: 220, total: 594 }, { hour: '5', weekday: 451, weekend: 202, total: 653 },
+                        { hour: '6', weekday: 674, weekend: 371, total: 1045 }, { hour: '7', weekday: 1533, weekend: 698, total: 2231 },
+                        { hour: '8', weekday: 3722, weekend: 1198, total: 4920 }, { hour: '9', weekday: 3264, weekend: 989, total: 4253 },
+                        { hour: '10', weekday: 3534, weekend: 1033, total: 4567 }, { hour: '11', weekday: 1896, weekend: 851, total: 2747 },
+                        { hour: '12', weekday: 2841, weekend: 1041, total: 3882 }, { hour: '13', weekday: 5599, weekend: 1144, total: 6743 },
+                        { hour: '14', weekday: 2005, weekend: 1071, total: 3076 }, { hour: '15', weekday: 3030, weekend: 1002, total: 4032 },
+                        { hour: '16', weekday: 1852, weekend: 954, total: 2806 }, { hour: '17', weekday: 2931, weekend: 880, total: 3811 },
+                        { hour: '18', weekday: 2331, weekend: 744, total: 3075 }, { hour: '19', weekday: 1615, weekend: 752, total: 2367 },
+                        { hour: '20', weekday: 1370, weekend: 745, total: 2115 }, { hour: '21', weekday: 1156, weekend: 701, total: 1857 },
+                        { hour: '22', weekday: 914, weekend: 624, total: 1538 }, { hour: '23', weekday: 777, weekend: 479, total: 1256 },
+                        { hour: '總計', weekday: 43806, weekend: 16910, total: 60716 }
+                    ]
+                },
+                purposeByHour: {
+                    HBO: [
+                        { hour: '0', weekday: 225, weekend: 145, total: 370 }, { hour: '1', weekday: 173, weekend: 109, total: 282 },
+                        { hour: '2', weekday: 126, weekend: 79, total: 205 }, { hour: '3', weekday: 140, weekend: 63, total: 203 },
+                        { hour: '4', weekday: 98, weekend: 74, total: 172 }, { hour: '5', weekday: 177, weekend: 78, total: 255 },
+                        { hour: '6', weekday: 353, weekend: 278, total: 631 }, { hour: '7', weekday: 631, weekend: 385, total: 1016 },
+                        { hour: '8', weekday: 1441, weekend: 373, total: 1814 }, { hour: '9', weekday: 1142, weekend: 260, total: 1402 },
+                        { hour: '10', weekday: 1288, weekend: 272, total: 1560 }, { hour: '11', weekday: 578, weekend: 264, total: 842 },
+                        { hour: '12', weekday: 1008, weekend: 313, total: 1321 }, { hour: '13', weekday: 2288, weekend: 423, total: 2711 },
+                        { hour: '14', weekday: 539, weekend: 356, total: 895 }, { hour: '15', weekday: 900, weekend: 330, total: 1230 },
+                        { hour: '16', weekday: 653, weekend: 337, total: 990 }, { hour: '17', weekday: 1079, weekend: 361, total: 1440 },
+                        { hour: '18', weekday: 880, weekend: 357, total: 1237 }, { hour: '19', weekday: 688, weekend: 438, total: 1126 },
+                        { hour: '20', weekday: 625, weekend: 442, total: 1067 }, { hour: '21', weekday: 568, weekend: 372, total: 940 },
+                        { hour: '22', weekday: 470, weekend: 243, total: 713 }, { hour: '23', weekday: 340, weekend: 210, total: 550 }
+                    ],
+                    HBW: [
+                        { hour: '0', weekday: 47, weekend: 25, total: 72 }, { hour: '1', weekday: 41, weekend: 13, total: 54 },
+                        { hour: '2', weekday: 38, weekend: 12, total: 50 }, { hour: '3', weekday: 23, weekend: 10, total: 33 },
+                        { hour: '4', weekday: 30, weekend: 10, total: 40 }, { hour: '5', weekday: 43, weekend: 18, total: 61 },
+                        { hour: '6', weekday: 230, weekend: 55, total: 285 }, { hour: '7', weekday: 595, weekend: 99, total: 694 },
+                        { hour: '8', weekday: 1150, weekend: 119, total: 1269 }, { hour: '9', weekday: 843, weekend: 115, total: 958 },
+                        { hour: '10', weekday: 723, weekend: 107, total: 830 }, { hour: '11', weekday: 261, weekend: 84, total: 345 },
+                        { hour: '12', weekday: 328, weekend: 77, total: 405 }, { hour: '13', weekday: 936, weekend: 103, total: 1039 },
+                        { hour: '14', weekday: 221, weekend: 76, total: 297 }, { hour: '15', weekday: 356, weekend: 77, total: 433 },
+                        { hour: '16', weekday: 215, weekend: 62, total: 277 }, { hour: '17', weekday: 369, weekend: 72, total: 441 },
+                        { hour: '18', weekday: 273, weekend: 50, total: 323 }, { hour: '19', weekday: 155, weekend: 46, total: 201 },
+                        { hour: '20', weekday: 132, weekend: 47, total: 179 }, { hour: '21', weekday: 96, weekend: 48, total: 144 },
+                        { hour: '22', weekday: 89, weekend: 41, total: 130 }, { hour: '23', weekday: 67, weekend: 34, total: 101 }
+                    ],
+                    NHB: [
+                        { hour: '0', weekday: 321, weekend: 175, total: 496 }, { hour: '1', weekday: 276, weekend: 198, total: 474 },
+                        { hour: '2', weekday: 310, weekend: 186, total: 496 }, { hour: '3', weekday: 216, weekend: 163, total: 379 },
+                        { hour: '4', weekday: 238, weekend: 126, total: 364 }, { hour: '5', weekday: 244, weekend: 136, total: 380 },
+                        { hour: '6', weekday: 388, weekend: 260, total: 648 }, { hour: '7', weekday: 603, weekend: 482, total: 1085 },
+                        { hour: '8', weekday: 1051, weekend: 510, total: 1561 }, { hour: '9', weekday: 1094, weekend: 478, total: 1572 },
+                        { hour: '10', weekday: 1437, weekend: 603, total: 2040 }, { hour: '11', weekday: 1143, weekend: 535, total: 1678 },
+                        { hour: '12', weekday: 1591, weekend: 695, total: 2286 }, { hour: '13', weekday: 2225, weekend: 652, total: 2877 },
+                        { hour: '14', weekday: 1250, weekend: 628, total: 1878 }, { hour: '15', weekday: 1707, weekend: 587, total: 2294 },
+                        { hour: '16', weekday: 1207, weekend: 547, total: 1754 }, { hour: '17', weekday: 1399, weekend: 423, total: 1822 },
+                        { hour: '18', weekday: 975, weekend: 349, total: 1324 }, { hour: '19', weekday: 737, weekend: 271, total: 1008 },
+                        { hour: '20', weekday: 596, weekend: 293, total: 889 }, { hour: '21', weekday: 437, weekend: 246, total: 683 },
+                        { hour: '22', weekday: 362, weekend: 222, total: 584 }, { hour: '23', weekday: 328, weekend: 183, total: 511 }
+                    ]
+                },
+                duration: [
+                    { range: '0-9', weekday: 17703, weekend: 6535, total: 24238 },
+                    { range: '10-19', weekday: 16850, weekend: 4906, total: 21756 },
+                    { range: '20-29', weekday: 3745, weekend: 1670, total: 5415 },
+                    { range: '30-39', weekday: 2122, weekend: 1182, total: 3304 },
+                    { range: '40-49', weekday: 1086, weekend: 737, total: 1823 },
+                    { range: '50-59', weekday: 630, weekend: 513, total: 1143 },
+                    { range: '60-120', weekday: 953, weekend: 872, total: 1825 },
+                    { range: 'above120', weekday: 717, weekend: 495, total: 1212 },
+                    { range: '總計', weekday: 43806, weekend: 16910, total: 60716 }
+                ]
+            };
+
+            reportStore.O = {
+                type: 'O',
+                fileName: 'V_202403_O_屏科大.html (範例)',
+                reportTitle: '2024年3月_屏科大_離開',
+                totalN: 60636,
+                ageGender: { Weekday: [], Weekend: [], Total: [] },
+                purpose: [
+                    { period: 'Weekday', HBO: 15327, HBW: 6364, NHB: 22338, total: 44029 },
+                    { period: 'Weekend', HBO: 5841, HBW: 1282, NHB: 9484, total: 16607 },
+                    { period: '總計', HBO: 21168, HBW: 7646, NHB: 31822, total: 60636 }
+                ],
+                origin: [],
+                hours: {
+                    trip_hour: [
+                        { hour: '0', weekday: 572, weekend: 348, total: 920 }, { hour: '1', weekday: 446, weekend: 296, total: 742 },
+                        { hour: '2', weekday: 484, weekend: 287, total: 771 }, { hour: '3', weekday: 423, weekend: 274, total: 697 },
+                        { hour: '4', weekday: 380, weekend: 228, total: 608 }, { hour: '5', weekday: 395, weekend: 222, total: 617 },
+                        { hour: '6', weekday: 563, weekend: 290, total: 853 }, { hour: '7', weekday: 777, weekend: 426, total: 1203 },
+                        { hour: '8', weekday: 1155, weekend: 608, total: 1763 }, { hour: '9', weekday: 1404, weekend: 610, total: 2014 },
+                        { hour: '10', weekday: 2085, weekend: 895, total: 2980 }, { hour: '11', weekday: 2448, weekend: 964, total: 3412 },
+                        { hour: '12', weekday: 4898, weekend: 1299, total: 6197 }, { hour: '13', weekday: 2308, weekend: 853, total: 3161 },
+                        { hour: '14', weekday: 1820, weekend: 860, total: 2680 }, { hour: '15', weekday: 3594, weekend: 1096, total: 4690 },
+                        { hour: '16', weekday: 3218, weekend: 1405, total: 4623 }, { hour: '17', weekday: 5329, weekend: 1753, total: 7082 },
+                        { hour: '18', weekday: 3075, weekend: 1417, total: 4492 }, { hour: '19', weekday: 2695, weekend: 828, total: 3523 },
+                        { hour: '20', weekday: 2160, weekend: 504, total: 2664 }, { hour: '21', weekday: 2048, weekend: 413, total: 2461 },
+                        { hour: '22', weekday: 1034, weekend: 375, total: 1409 }, { hour: '23', weekday: 718, weekend: 356, total: 1074 },
+                        { hour: '總計', weekday: 44029, weekend: 16607, total: 60636 }
+                    ],
+                    trip_od_1_hour: [
+                        { hour: '0', weekday: 557, weekend: 326, total: 883 }, { hour: '1', weekday: 448, weekend: 305, total: 753 },
+                        { hour: '2', weekday: 463, weekend: 269, total: 732 }, { hour: '3', weekday: 412, weekend: 277, total: 689 },
+                        { hour: '4', weekday: 385, weekend: 219, total: 604 }, { hour: '5', weekday: 435, weekend: 241, total: 676 },
+                        { hour: '6', weekday: 621, weekend: 322, total: 943 }, { hour: '7', weekday: 788, weekend: 487, total: 1275 },
+                        { hour: '8', weekday: 1178, weekend: 591, total: 1769 }, { hour: '9', weekday: 1457, weekend: 686, total: 2143 },
+                        { hour: '10', weekday: 2091, weekend: 919, total: 3010 }, { hour: '11', weekday: 2609, weekend: 1001, total: 3610 },
+                        { hour: '12', weekday: 4809, weekend: 1229, total: 6038 }, { hour: '13', weekday: 2289, weekend: 867, total: 3156 },
+                        { hour: '14', weekday: 2004, weekend: 937, total: 2941 }, { hour: '15', weekday: 3664, weekend: 1182, total: 4846 },
+                        { hour: '16', weekday: 3586, weekend: 1640, total: 5226 }, { hour: '17', weekday: 5122, weekend: 1456, total: 6578 },
+                        { hour: '18', weekday: 2785, weekend: 1270, total: 4055 }, { hour: '19', weekday: 2656, weekend: 753, total: 3409 },
+                        { hour: '20', weekday: 2148, weekend: 492, total: 2640 }, { hour: '21', weekday: 1884, weekend: 405, total: 2289 },
+                        { hour: '22', weekday: 950, weekend: 379, total: 1329 }, { hour: '23', weekday: 688, weekend: 354, total: 1042 },
+                        { hour: '總計', weekday: 44029, weekend: 16607, total: 60636 }
+                    ],
+                    trip_od_2_hour: [
+                        { hour: '0', weekday: 564, weekend: 341, total: 905 }, { hour: '1', weekday: 449, weekend: 285, total: 734 },
+                        { hour: '2', weekday: 482, weekend: 289, total: 771 }, { hour: '3', weekday: 419, weekend: 281, total: 700 },
+                        { hour: '4', weekday: 395, weekend: 228, total: 623 }, { hour: '5', weekday: 410, weekend: 224, total: 634 },
+                        { hour: '6', weekday: 551, weekend: 289, total: 840 }, { hour: '7', weekday: 769, weekend: 431, total: 1200 },
+                        { hour: '8', weekday: 1173, weekend: 586, total: 1759 }, { hour: '9', weekday: 1385, weekend: 604, total: 1989 },
+                        { hour: '10', weekday: 2066, weekend: 886, total: 2952 }, { hour: '11', weekday: 2444, weekend: 940, total: 3384 },
+                        { hour: '12', weekday: 4859, weekend: 1306, total: 6165 }, { hour: '13', weekday: 2322, weekend: 861, total: 3183 },
+                        { hour: '14', weekday: 2004, weekend: 937, total: 2941 }, { hour: '15', weekday: 3566, weekend: 1051, total: 4617 },
+                        { hour: '16', weekday: 3146, weekend: 1393, total: 4539 }, { hour: '17', weekday: 5276, weekend: 1643, total: 6919 },
+                        { hour: '18', weekday: 3101, weekend: 1540, total: 4641 }, { hour: '19', weekday: 2793, weekend: 875, total: 3668 },
+                        { hour: '20', weekday: 2164, weekend: 539, total: 2703 }, { hour: '21', weekday: 2083, weekend: 422, total: 2505 },
+                        { hour: '22', weekday: 1052, weekend: 375, total: 1427 }, { hour: '23', weekday: 735, weekend: 363, total: 1098 },
+                        { hour: '總計', weekday: 44029, weekend: 16607, total: 60636 }
+                    ]
+                },
+                purposeByHour: { HBO: [], HBW: [], NHB: [] },
+                duration: []
+            };
+
+            updateUploadUI();
+            renderDashboard();
+            showToast('已載入「屏科大 D + O 雙檔」完整範例報表！');
+        }
+    </script>
+</body>
+</html>
