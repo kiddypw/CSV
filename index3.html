@@ -336,12 +336,16 @@
                         <button type="button" onclick="downloadChartImage('purposeHourChart', '抵達_各旅次目的分時折線圖.png')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
                             <i data-lucide="image" class="w-3.5 h-3.5 mr-1.5"></i>儲存圖表
                         </button>
+                        <button type="button" onclick="copyTable('purposeHourTableWrapper')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 mr-1.5"></i>複製表格
+                        </button>
                     </div>
                 </div>
-                <div class="p-6">
+                <div class="p-6 space-y-6">
                     <div class="relative h-80 w-full bg-slate-50/50 rounded-xl p-4 border border-slate-100">
                         <canvas id="purposeHourChart"></canvas>
                     </div>
+                    <div id="purposeHourTableContainer" class="space-y-6 overflow-x-auto"></div>
                 </div>
             </div>
 
@@ -571,8 +575,60 @@
         });
 
         function handleMultipleFiles(fileList) {
-            Array.from(fileList).forEach(file => {
-                readSingleFile(file, null);
+            const files = Array.from(fileList).filter(file => {
+                const lowerName = file.name.toLowerCase();
+                if (!lowerName.endsWith('.html') && !lowerName.endsWith('.htm')) {
+                    showToast(`「${file.name}」格式不符，請上傳 .html 檔案！`, true);
+                    return false;
+                }
+                return true;
+            });
+
+            if (files.length === 0) return;
+
+            // 若一次選取單一檔案，直接依自動偵測解析
+            if (files.length === 1) {
+                readSingleFile(files[0], null);
+                return;
+            }
+
+            // 若一次選取多個檔案，先同時讀取所有檔案內容再進行 D / O 配對分配，避免互相覆蓋
+            Promise.all(files.map(file => new Promise(resolve => {
+                const reader = new FileReader();
+                reader.onload = e => resolve({ file, html: e.target.result });
+                reader.readAsText(file, 'UTF-8');
+            }))).then(items => {
+                const results = items.map(item => ({
+                    ...item,
+                    guessedType: detectReportType(item.file.name, item.html, true)
+                }));
+
+                // 若選取 2 個檔案且自動偵測結果相同（例如都沒有標準 _D_/_O_），依明確線索或順序分配為 D 與 O
+                if (results.length === 2 && results[0].guessedType === results[1].guessedType) {
+                    const hasExplicitO_0 = /o/i.test(results[0].file.name.replace(/\.html?$/i, '')) && !/d/i.test(results[0].file.name.replace(/\.html?$/i, ''));
+                    const hasExplicitO_1 = /o/i.test(results[1].file.name.replace(/\.html?$/i, '')) && !/d/i.test(results[1].file.name.replace(/\.html?$/i, ''));
+                    if (hasExplicitO_0 && !hasExplicitO_1) {
+                        results[0].guessedType = 'O';
+                        results[1].guessedType = 'D';
+                    } else if (hasExplicitO_1 && !hasExplicitO_0) {
+                        results[0].guessedType = 'D';
+                        results[1].guessedType = 'O';
+                    } else {
+                        results[0].guessedType = 'D';
+                        results[1].guessedType = 'O';
+                    }
+                }
+
+                results.forEach(item => {
+                    const parsed = parseJaspHtmlString(item.html, item.file.name, item.guessedType);
+                    if (parsed) {
+                        reportStore[parsed.type] = parsed;
+                    }
+                });
+
+                updateUploadUI();
+                const loadedNames = results.map(r => `${r.guessedType === 'D' ? '抵達(D)' : '離開(O)'}：${r.file.name}`).join(' ｜ ');
+                showToast(`已載入 ${results.length} 個檔案（${loadedNames}）`);
             });
         }
 
@@ -663,14 +719,19 @@
         }
 
         // 自動判斷檔名或標題為 D (抵達) 或 O (離開)
-        function detectReportType(fileName, docText) {
-            // 優先檢查檔名中的 _D_ 或 _O_
-            if (/(^|[_\-\s])D([_\-\s\.]|$)/i.test(fileName)) return 'D';
-            if (/(^|[_\-\s])O([_\-\s\.]|$)/i.test(fileName)) return 'O';
-            // 其次檢查 HTML 內的標題文字
+        function detectReportType(fileName, docText, returnNullIfUncertain = false) {
+            const baseName = fileName.replace(/\.(html|htm)$/i, '');
+            // 1. 優先檢查檔名中的 _D_ / _O_、-D- / -O-、或數字後緊接 D / O（如 202408D / 202408O）
+            if (/(^|[_\-\s\d])D([_\-\s]|$)/i.test(baseName)) return 'D';
+            if (/(^|[_\-\s\d])O([_\-\s]|$)/i.test(baseName)) return 'O';
+            if (baseName.includes('抵達')) return 'D';
+            if (baseName.includes('離開')) return 'O';
+
+            // 2. 其次檢查 HTML 內的標題文字
             if (docText.includes('_抵達') || docText.includes('抵達')) return 'D';
             if (docText.includes('_離開') || docText.includes('離開')) return 'O';
-            return 'D';
+
+            return returnNullIfUncertain ? null : 'D';
         }
 
         // 解析單一 JASP HTML 檔案字串
@@ -684,15 +745,19 @@
                 return null;
             }
 
-            const firstH2 = doc.querySelector('.jasp-analysis h2');
-            const rawHeader = firstH2 ? firstH2.textContent.trim() : '';
-            const detectedType = forcedType || detectReportType(fileName, rawHeader);
+            // 收集所有區塊標題以提升 D / O 辨識準確度
+            const allHeadersText = Array.from(doc.querySelectorAll('.jasp-analysis h2'))
+                .map(el => el.textContent.trim())
+                .join(' ');
+            const detectedType = forcedType || detectReportType(fileName, allHeadersText, false);
 
             const data = {
                 type: detectedType,
                 fileName: fileName,
                 reportTitle: fileName.replace(/\.(html|htm)$/i, ''),
                 totalN: 0,
+                weekdayN: 0,
+                weekendN: 0,
                 ageGender: { Weekday: [], Weekend: [], Total: [] },
                 purpose: [],
                 origin: [],
@@ -754,6 +819,8 @@
                         if (cells.length >= 5 && cells[0]) {
                             const periodLabel = (cells[0] === '總效果' || cells[0] === 'Total') ? '總計' : cells[0];
                             const totVal = parseInt(cells[4].replace(/,/g, '')) || 0;
+                            if (periodLabel === 'Weekday') data.weekdayN = totVal;
+                            if (periodLabel === 'Weekend') data.weekendN = totVal;
                             if (periodLabel === '總計') data.totalN = totVal;
                             data.purpose.push({
                                 period: periodLabel,
@@ -771,11 +838,19 @@
                         const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
                         if (cells.length >= 4 && cells[0]) {
                             const cityLabel = (cells[0] === '總效果' || cells[0] === 'Total') ? '總計' : cells[0];
+                            const wVal = parseInt(cells[1].replace(/,/g, '')) || 0;
+                            const eVal = parseInt(cells[2].replace(/,/g, '')) || 0;
+                            const tVal = parseInt(cells[3].replace(/,/g, '')) || 0;
+                            if (cityLabel === '總計') {
+                                if (!data.weekdayN) data.weekdayN = wVal;
+                                if (!data.weekendN) data.weekendN = eVal;
+                                if (!data.totalN) data.totalN = tVal;
+                            }
                             data.origin.push({
                                 city: cityLabel,
-                                weekday: parseInt(cells[1].replace(/,/g, '')) || 0,
-                                weekend: parseInt(cells[2].replace(/,/g, '')) || 0,
-                                total: parseInt(cells[3].replace(/,/g, '')) || 0
+                                weekday: wVal,
+                                weekend: eVal,
+                                total: tVal
                             });
                         }
                     });
@@ -788,11 +863,19 @@
                             const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
                             if (cells.length >= 4 && cells[0] !== '') {
                                 const hourLabel = (cells[0] === '總效果' || cells[0] === 'Total') ? '總計' : cells[0];
+                                const wVal = parseInt(cells[1].replace(/,/g, '')) || 0;
+                                const eVal = parseInt(cells[2].replace(/,/g, '')) || 0;
+                                const tVal = parseInt(cells[3].replace(/,/g, '')) || 0;
+                                if (hourLabel === '總計') {
+                                    if (!data.weekdayN) data.weekdayN = wVal;
+                                    if (!data.weekendN) data.weekendN = eVal;
+                                    if (!data.totalN) data.totalN = tVal;
+                                }
                                 data.hours[key].push({
                                     hour: hourLabel,
-                                    weekday: parseInt(cells[1].replace(/,/g, '')) || 0,
-                                    weekend: parseInt(cells[2].replace(/,/g, '')) || 0,
-                                    total: parseInt(cells[3].replace(/,/g, '')) || 0
+                                    weekday: wVal,
+                                    weekend: eVal,
+                                    total: tVal
                                 });
                             }
                         });
@@ -825,11 +908,19 @@
                         const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
                         if (cells.length >= 4 && cells[0] !== '') {
                             const rangeLabel = (cells[0] === '總效果' || cells[0] === 'Total') ? '總計' : cells[0];
+                            const wVal = parseInt(cells[1].replace(/,/g, '')) || 0;
+                            const eVal = parseInt(cells[2].replace(/,/g, '')) || 0;
+                            const tVal = parseInt(cells[3].replace(/,/g, '')) || 0;
+                            if (rangeLabel === '總計') {
+                                if (!data.weekdayN) data.weekdayN = wVal;
+                                if (!data.weekendN) data.weekendN = eVal;
+                                if (!data.totalN) data.totalN = tVal;
+                            }
                             data.duration.push({
                                 range: rangeLabel,
-                                weekday: parseInt(cells[1].replace(/,/g, '')) || 0,
-                                weekend: parseInt(cells[2].replace(/,/g, '')) || 0,
-                                total: parseInt(cells[3].replace(/,/g, '')) || 0
+                                weekday: wVal,
+                                weekend: eVal,
+                                total: tVal
                             });
                         }
                     });
@@ -837,6 +928,33 @@
             });
 
             return data;
+        }
+
+        // 輔助函數：安全取得報表的平日與假日總旅次數（相容不同表格結構）
+        function getReportPeriodTotals(reportObj) {
+            if (!reportObj) return { weekday: 0, weekend: 0, total: 0 };
+            const pWeek = reportObj.purpose?.find(r => r.period === 'Weekday')?.total;
+            const pEnd = reportObj.purpose?.find(r => r.period === 'Weekend')?.total;
+            if (pWeek !== undefined || pEnd !== undefined) {
+                return {
+                    weekday: pWeek || 0,
+                    weekend: pEnd || 0,
+                    total: reportObj.totalN || ((pWeek || 0) + (pEnd || 0))
+                };
+            }
+            const hourTotalRow = (reportObj.hours?.trip_hour || []).find(r => r.hour === '總計' || r.hour === '總效果');
+            if (hourTotalRow) {
+                return {
+                    weekday: hourTotalRow.weekday || 0,
+                    weekend: hourTotalRow.weekend || 0,
+                    total: hourTotalRow.total || 0
+                };
+            }
+            return {
+                weekday: reportObj.weekdayN || 0,
+                weekend: reportObj.weekendN || 0,
+                total: reportObj.totalN || 0
+            };
         }
 
         // 啟動分析儀表板
@@ -862,22 +980,21 @@
             const baseTitle = primaryD.reportTitle.replace(/_(抵達|離開)$/, '');
             document.getElementById('reportMainTitle').textContent = `${baseTitle} - 旅次與停留綜合分析`;
 
-            const dTotal = reportStore.D ? reportStore.D.totalN.toLocaleString() : '未上傳';
-            const oTotal = reportStore.O ? reportStore.O.totalN.toLocaleString() : '未上傳';
+            const dStats = getReportPeriodTotals(reportStore.D);
+            const oStats = getReportPeriodTotals(reportStore.O);
+
+            const dTotal = reportStore.D ? dStats.total.toLocaleString() : '未上傳';
+            const oTotal = reportStore.O ? oStats.total.toLocaleString() : '未上傳';
             document.getElementById('reportSubTitle').textContent = `抵達總樣本 (D)：${dTotal} | 離開總樣本 (O)：${oTotal}`;
 
             if (reportStore.D) {
-                const wD = reportStore.D.purpose.find(r => r.period === 'Weekday')?.total || 0;
-                const eD = reportStore.D.purpose.find(r => r.period === 'Weekend')?.total || 0;
-                document.getElementById('statWeekday').textContent = `${wD.toLocaleString()} / ${eD.toLocaleString()}`;
+                document.getElementById('statWeekday').textContent = `${dStats.weekday.toLocaleString()} / ${dStats.weekend.toLocaleString()}`;
             } else {
                 document.getElementById('statWeekday').textContent = '未上傳 D 檔';
             }
 
             if (reportStore.O) {
-                const wO = reportStore.O.purpose.find(r => r.period === 'Weekday')?.total || 0;
-                const eO = reportStore.O.purpose.find(r => r.period === 'Weekend')?.total || 0;
-                document.getElementById('statWeekend').textContent = `${wO.toLocaleString()} / ${eO.toLocaleString()}`;
+                document.getElementById('statWeekend').textContent = `${oStats.weekday.toLocaleString()} / ${oStats.weekend.toLocaleString()}`;
             } else {
                 document.getElementById('statWeekend').textContent = '未上傳 O 檔';
             }
@@ -1294,6 +1411,154 @@
                     }
                 }
             });
+
+            renderPurposeHourTable(primaryD, period);
+        }
+
+        // 渲染第四節：旅次目的交叉表（對應附圖結構）與 24 小時各目的明細表
+        function renderPurposeHourTable(dataObj, period) {
+            const container = document.getElementById('purposeHourTableContainer');
+            const isTotalLabel = (val) => val === '總計' || val === '總效果';
+            const hboAll = dataObj.purposeByHour.HBO || [];
+            const hbwAll = dataObj.purposeByHour.HBW || [];
+            const nhbAll = dataObj.purposeByHour.NHB || [];
+
+            const hboHours = hboAll.filter(r => !isTotalLabel(r.hour));
+            const hbwHours = hbwAll.filter(r => !isTotalLabel(r.hour));
+            const nhbHours = nhbAll.filter(r => !isTotalLabel(r.hour));
+
+            const sumField = (arr, field) => arr.reduce((acc, r) => acc + (r[field] || 0), 0);
+
+            // 計算工作日 (Weekday)、假日 (Weekend) 與總效果合計（優先取 purpose 總表，若無則由分時加總）
+            const pWeekday = dataObj.purpose.find(r => r.period === 'Weekday');
+            const pWeekend = dataObj.purpose.find(r => r.period === 'Weekend');
+            const pTotal = dataObj.purpose.find(r => isTotalLabel(r.period));
+
+            const wHBO = pWeekday ? pWeekday.HBO : sumField(hboHours, 'weekday');
+            const wHBW = pWeekday ? pWeekday.HBW : sumField(hbwHours, 'weekday');
+            const wNHB = pWeekday ? pWeekday.NHB : sumField(nhbHours, 'weekday');
+            const wTot = wHBO + wHBW + wNHB;
+
+            const eHBO = pWeekend ? pWeekend.HBO : sumField(hboHours, 'weekend');
+            const eHBW = pWeekend ? pWeekend.HBW : sumField(hbwHours, 'weekend');
+            const eNHB = pWeekend ? pWeekend.NHB : sumField(nhbHours, 'weekend');
+            const eTot = eHBO + eHBW + eNHB;
+
+            const tHBO = pTotal ? pTotal.HBO : (wHBO + eHBO);
+            const tHBW = pTotal ? pTotal.HBW : (wHBW + eHBW);
+            const tNHB = pTotal ? pTotal.NHB : (wNHB + eNHB);
+            const tTot = tHBO + tHBW + tNHB;
+
+            const periodNameMap = {
+                total: '全週合計 (Total)',
+                weekday: '僅平日 (Weekday)',
+                weekend: '僅假日 (Weekend)'
+            };
+
+            // 1. 附圖樣式交叉摘要表（區別 × 旅次目的：家其他 / 家工作 / 非家旅次 / 總計）
+            let html = `
+                <div id="purposeHourTableWrapper" class="space-y-6">
+                    <div>
+                        <h4 class="text-xs font-bold text-slate-700 mb-2">交叉表：區別 × 旅次目的彙總</h4>
+                        <table id="purposeCrossSummaryTable" class="word-table text-right text-xs">
+                            <thead>
+                                <tr>
+                                    <th rowspan="2" class="text-left w-36">區別</th>
+                                    <th colspan="3" class="text-center">旅次目的</th>
+                                    <th rowspan="2" class="text-right">總計</th>
+                                </tr>
+                                <tr>
+                                    <th class="text-right">家其他</th>
+                                    <th class="text-right">家工作</th>
+                                    <th class="text-right">非家旅次</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr class="hover:bg-slate-50">
+                                    <td class="text-left font-medium">工作日 (平日)</td>
+                                    <td>${wHBO.toLocaleString()}</td>
+                                    <td>${wHBW.toLocaleString()}</td>
+                                    <td>${wNHB.toLocaleString()}</td>
+                                    <td class="font-semibold">${wTot.toLocaleString()}</td>
+                                </tr>
+                                <tr class="bg-slate-100/70 hover:bg-slate-100">
+                                    <td class="text-left font-medium">假日 (Weekend)</td>
+                                    <td>${eHBO.toLocaleString()}</td>
+                                    <td>${eHBW.toLocaleString()}</td>
+                                    <td>${eNHB.toLocaleString()}</td>
+                                    <td class="font-semibold">${eTot.toLocaleString()}</td>
+                                </tr>
+                                <tr class="total-row">
+                                    <td class="text-left">總效果</td>
+                                    <td>${tHBO.toLocaleString()}</td>
+                                    <td>${tHBW.toLocaleString()}</td>
+                                    <td>${tNHB.toLocaleString()}</td>
+                                    <td>${tTot.toLocaleString()}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div>
+                        <h4 class="text-xs font-bold text-slate-700 mb-2">各時段旅次目的明細表（${periodNameMap[period]}）</h4>
+                        <table id="purposeHourDetailTable" class="word-table text-right text-xs">
+                            <thead>
+                                <tr>
+                                    <th rowspan="2" class="text-left w-36">時段 (小時)</th>
+                                    <th colspan="3" class="text-center">旅次目的</th>
+                                    <th rowspan="2" class="text-right">總計</th>
+                                </tr>
+                                <tr>
+                                    <th class="text-right">家其他 (HBO)</th>
+                                    <th class="text-right">家工作 (HBW)</th>
+                                    <th class="text-right">非家旅次 (NHB)</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+            `;
+
+            let sumHboPeriod = 0, sumHbwPeriod = 0, sumNhbPeriod = 0;
+            for (let h = 0; h < 24; h++) {
+                const hStr = String(h);
+                const rHbo = hboHours.find(r => r.hour === hStr);
+                const rHbw = hbwHours.find(r => r.hour === hStr);
+                const rNhb = nhbHours.find(r => r.hour === hStr);
+
+                const vHbo = rHbo ? (rHbo[period] || 0) : 0;
+                const vHbw = rHbw ? (rHbw[period] || 0) : 0;
+                const vNhb = rNhb ? (rNhb[period] || 0) : 0;
+                const vRowTot = vHbo + vHbw + vNhb;
+
+                sumHboPeriod += vHbo;
+                sumHbwPeriod += vHbw;
+                sumNhbPeriod += vNhb;
+
+                html += `
+                    <tr class="hover:bg-slate-50">
+                        <td class="text-left font-medium">${h}:00 - ${h}:59</td>
+                        <td>${vHbo.toLocaleString()}</td>
+                        <td>${vHbw.toLocaleString()}</td>
+                        <td>${vNhb.toLocaleString()}</td>
+                        <td class="font-semibold">${vRowTot.toLocaleString()}</td>
+                    </tr>
+                `;
+            }
+
+            const sumAllPeriod = sumHboPeriod + sumHbwPeriod + sumNhbPeriod;
+            html += `
+                                <tr class="total-row">
+                                    <td class="text-left">總效果</td>
+                                    <td>${sumHboPeriod.toLocaleString()}</td>
+                                    <td>${sumHbwPeriod.toLocaleString()}</td>
+                                    <td>${sumNhbPeriod.toLocaleString()}</td>
+                                    <td>${sumAllPeriod.toLocaleString()}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+            container.innerHTML = html;
         }
 
         // 五、渲染抵達_旅行時長分布
@@ -2065,6 +2330,18 @@
                 // 四、抵達_各旅次目的（家其他 / 家工作 / 非家旅次）分時折線圖
                 docChildren.push(makeSectionHeading(`${cnNums[idx++]}、抵達_各旅次目的（家其他 / 家工作 / 非家旅次）分時折線圖`));
                 docChildren.push(createChartImageParagraph('purposeHourChart', docxLib, contentWidthPx, 1.0));
+                const purposeCrossTbl = document.getElementById('purposeCrossSummaryTable');
+                if (purposeCrossTbl) {
+                    docChildren.push(makeSubHeading('1. 區別 × 旅次目的交叉表'));
+                    docChildren.push(convertHtmlTableToDocx(purposeCrossTbl, docxLib, contentWidthTwips));
+                    docChildren.push(new Paragraph({ spacing: { before: 80, after: 80 }, children: [] }));
+                }
+                const purposeHourDetailTbl = document.getElementById('purposeHourDetailTable');
+                if (purposeHourDetailTbl) {
+                    const pPeriodText = document.getElementById('purposePeriodSelect').selectedOptions[0].text;
+                    docChildren.push(makeSubHeading(`2. 各時段旅次目的明細表（${pPeriodText}）`));
+                    docChildren.push(convertHtmlTableToDocx(purposeHourDetailTbl, docxLib, contentWidthTwips));
+                }
 
                 // 五、抵達_平、假日 旅行時長分布
                 docChildren.push(makeSectionHeading(`${cnNums[idx++]}、抵達_平、假日 旅行時長分布`));
