@@ -1,1 +1,1647 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JASP 報表轉換系統 - 表格、圓餅圖與折線圖</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js & DataLabels Plugin -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', 'Microsoft JhengHei', sans-serif;
+            background-color: #f8fafc;
+        }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        /* Word 標準報表樣式 */
+        .word-table {
+            border-collapse: collapse;
+            width: 100%;
+            font-size: 0.875rem;
+        }
+        .word-table th, .word-table td {
+            border: 1px solid #cbd5e1;
+            padding: 8px 12px;
+        }
+        .word-table thead th {
+            background-color: #f1f5f9;
+            font-weight: 600;
+            color: #1e293b;
+        }
+        .word-table tr.total-row {
+            background-color: #f8fafc;
+            font-weight: 700;
+            border-top: 2px solid #94a3b8;
+        }
+    </style>
+</head>
+<body class="text-slate-800 min-h-screen flex flex-col">
 
+    <!-- 頂部導覽列 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-indigo-600 text-white p-2 rounded-xl shadow-sm">
+                    <i data-lucide="file-spreadsheet" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold text-slate-900 tracking-tight">JASP 數據報表轉換系統</h1>
+                    <p class="text-xs text-slate-500 hidden sm:block">自動解析全齡與分齡 HTML 報表，生成標準統計表、圓餅圖與折線圖</p>
+                </div>
+            </div>
+            <div class="flex items-center space-x-3" id="actionButtons" style="display: none;">
+                <button type="button" onclick="exportToWord()" class="inline-flex items-center px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-xl shadow-sm transition-all cursor-pointer">
+                    <i data-lucide="download" class="w-4 h-4 mr-2"></i>
+                    下載 Word (.doc) 報表
+                </button>
+                <button type="button" onclick="resetApp()" class="inline-flex items-center px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition-all cursor-pointer">
+                    <i data-lucide="refresh-cw" class="w-4 h-4 mr-1.5"></i>
+                    重新上傳
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        <!-- 訊息提示框 -->
+        <div id="toastMessage" class="fixed bottom-5 right-5 z-50 transform transition-all duration-300 translate-y-20 opacity-0 pointer-events-none">
+            <div class="bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg flex items-center space-x-3">
+                <i id="toastIcon" data-lucide="check-circle" class="w-5 h-5 text-emerald-400"></i>
+                <span id="toastText" class="text-sm font-medium">操作成功</span>
+            </div>
+        </div>
+
+        <!-- 檔案上傳區塊 -->
+        <div id="uploadSection" class="max-w-3xl mx-auto mt-4 space-y-6">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center">
+                <!-- 使用 label 綁定 input，確保在任何瀏覽器或預覽環境下點擊都能穩定喚起檔案選單 -->
+                <label for="fileInput" id="dropZone" class="block border-2 border-dashed border-indigo-200 hover:border-indigo-500 bg-indigo-50/30 hover:bg-indigo-50/60 rounded-2xl p-10 transition-all cursor-pointer group">
+                    <input type="file" id="fileInput" accept=".html,.htm,text/html" class="hidden">
+                    <div class="w-16 h-16 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-4 group-hover:scale-105 transition-transform">
+                        <i data-lucide="upload-cloud" class="w-8 h-8"></i>
+                    </div>
+                    <h2 class="text-xl font-bold text-slate-800 mb-2">點擊此處選擇或拖曳 JASP HTML 檔案</h2>
+                    <p class="text-sm text-slate-500 mb-6">
+                        支援全齡總表（如 <code class="bg-slate-100 px-1.5 py-0.5 rounded text-indigo-600">V_202403_D_屏科大.html</code>）與分齡子集（如 <code class="bg-slate-100 px-1.5 py-0.5 rounded text-indigo-600">V_202403_18_22_D_屏科大.html</code>）
+                    </p>
+                    <span class="inline-block px-6 py-2.5 bg-indigo-600 group-hover:bg-indigo-700 text-white font-medium text-sm rounded-xl shadow-sm transition-colors">
+                        瀏覽並選擇 HTML 檔案
+                    </span>
+                </label>
+
+                <!-- 內建範例與備援貼上切換 -->
+                <div class="mt-6 pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-3">
+                    <div class="flex flex-wrap justify-center gap-3">
+                        <button type="button" onclick="loadFullSampleData()" class="text-indigo-600 hover:text-indigo-800 font-semibold underline cursor-pointer">
+                            載入「全齡總表」範例
+                        </button>
+                        <span class="text-slate-300">|</span>
+                        <button type="button" onclick="loadSampleData()" class="text-emerald-600 hover:text-emerald-800 font-semibold underline cursor-pointer">
+                            載入「18-22歲」範例
+                        </button>
+                    </div>
+                    <button type="button" onclick="togglePasteArea()" class="text-slate-600 hover:text-indigo-600 font-medium flex items-center cursor-pointer">
+                        <i data-lucide="code" class="w-3.5 h-3.5 mr-1"></i>
+                        若預覽環境限制上傳，點此貼上 HTML 原始碼
+                    </button>
+                </div>
+
+                <!-- 備援 HTML 原始碼貼上區 -->
+                <div id="pasteAreaContainer" class="hidden mt-4 text-left bg-slate-50 p-4 rounded-xl border border-slate-200">
+                    <label class="block text-xs font-semibold text-slate-700 mb-2">請用記事本開啟 JASP 的 .html 檔，全選複製後貼在下方：</label>
+                    <textarea id="htmlPasteInput" rows="5" placeholder="<!DOCTYPE HTML><html>..." class="w-full p-3 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                    <div class="mt-2 flex justify-end">
+                        <button type="button" onclick="handlePastedHtml()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            開始解析貼上的內容
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 系統功能與轉換規範說明卡片 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
+                <h3 class="text-sm font-bold text-slate-800 flex items-center mb-3">
+                    <i data-lucide="info" class="w-4 h-4 mr-2 text-indigo-600"></i>
+                    本系統自動轉換規格與圖表清單
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-600">
+                    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-1.5">
+                        <div class="font-bold text-slate-800">1. 標籤與表格標準化</div>
+                        <p>• 統一修正時間標籤為「<strong>平日 (Weekday)</strong>」與「<strong>假日 (Weekend)</strong>」。</p>
+                        <p>• 自動識別全齡總表，產出「全週 / 平日 / 假日」三張性別 × 年齡層交叉表與百分比。</p>
+                        <p>• 自動轉換旅次目的為「<strong>家其他 (HBO)</strong>」、「<strong>家工作 (HBW)</strong>」、「<strong>非家旅次 (NHB)</strong>」。</p>
+                    </div>
+                    <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-1.5">
+                        <div class="font-bold text-slate-800">2. 自動生成分析圖表與 Word 匯出</div>
+                        <p>• <strong>圓餅圖</strong>：性別比例、年齡層結構、旅次目的佔比、來源縣市佔比（附百分比標籤）。</p>
+                        <p>• <strong>折線圖</strong>：24小時平/假日旅次趨勢（可切換發生/開始/結束時段）、各目的分時折線圖、旅行時長分布。</p>
+                        <p>• 支援各表格一鍵複製及<strong>完整匯出 Word (.doc) 報表</strong>。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 解析結果與報表展示區 -->
+        <div id="resultSection" class="hidden space-y-8">
+            
+            <!-- 報表標題資訊卡 -->
+            <div class="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                    <div class="flex items-center space-x-2 text-xs font-semibold text-indigo-600 uppercase tracking-wider mb-1">
+                        <i data-lucide="bar-chart-2" class="w-4 h-4"></i>
+                        <span id="reportBadge">分析報表已生成</span>
+                    </div>
+                    <h2 id="reportMainTitle" class="text-2xl font-bold text-slate-900">2024年3月_屏科大_抵達</h2>
+                    <p id="reportSubTitle" class="text-sm text-slate-500 mt-1">來源檔案：- | 總樣本數 (N)：-</p>
+                </div>
+                <div class="flex flex-wrap gap-3">
+                    <div class="bg-slate-50 px-4 py-2.5 rounded-xl border border-slate-200/80">
+                        <div class="text-xs text-slate-500">平日 (Weekday)</div>
+                        <div id="statWeekday" class="text-lg font-bold text-slate-800">-</div>
+                    </div>
+                    <div class="bg-slate-50 px-4 py-2.5 rounded-xl border border-slate-200/80">
+                        <div class="text-xs text-slate-500">假日 (Weekend)</div>
+                        <div id="statWeekend" class="text-lg font-bold text-slate-800">-</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 區塊零（全齡總表專屬）：性別 × 年齡層交叉表（全週 / 平日 / 假日三表 + 圓餅圖） -->
+            <div id="ageGenderSection" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-purple-600"></span>
+                        <h3 class="text-lg font-bold text-slate-800">一、性別與年齡層分布表（全週 / 平日 / 假日）與佔比圓餅圖</h3>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="copyTable('ageGenderAllTable')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs transition-all cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 mr-1.5"></i>
+                            複製全部三表
+                        </button>
+                    </div>
+                </div>
+                <div class="p-6 space-y-8">
+                    <!-- 性別與年齡層圓餅圖 -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                            <div class="flex items-center justify-between mb-2">
+                                <h4 class="text-sm font-bold text-slate-700">性別比例圓餅圖 (全週合計)</h4>
+                                <button type="button" onclick="downloadChartImage('genderPieChart', '性別比例圓餅圖.png')" class="text-xs text-indigo-600 hover:underline cursor-pointer">儲存圖表</button>
+                            </div>
+                            <div class="relative h-64 w-full">
+                                <canvas id="genderPieChart"></canvas>
+                            </div>
+                        </div>
+                        <div class="bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                            <div class="flex items-center justify-between mb-2">
+                                <h4 class="text-sm font-bold text-slate-700">年齡層結構圓餅圖 (全週合計)</h4>
+                                <button type="button" onclick="downloadChartImage('agePieChart', '年齡層結構圓餅圖.png')" class="text-xs text-indigo-600 hover:underline cursor-pointer">儲存圖表</button>
+                            </div>
+                            <div class="relative h-64 w-full">
+                                <canvas id="agePieChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- 三張年齡性別表容器 -->
+                    <div id="ageGenderTablesContainer" class="space-y-6 overflow-x-auto"></div>
+                </div>
+            </div>
+
+            <!-- 區塊一：平、假日 旅次目的交叉表與佔比圓餅圖 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-indigo-600"></span>
+                        <h3 id="purposeSectionTitle" class="text-lg font-bold text-slate-800">平、假日 旅次目的交叉表與佔比圓餅圖</h3>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="downloadChartImage('purposePieChart', '旅次目的佔比圓餅圖.png')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="image" class="w-3.5 h-3.5 mr-1.5"></i>
+                            儲存圓餅圖
+                        </button>
+                        <button type="button" onclick="copyTable('purposeTable')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs transition-all cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 mr-1.5"></i>
+                            複製表格
+                        </button>
+                    </div>
+                </div>
+                <div class="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                    <div class="lg:col-span-8 overflow-x-auto" id="purposeTableContainer"></div>
+                    <div class="lg:col-span-4 bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                        <h4 class="text-sm font-bold text-slate-700 text-center mb-2">旅次目的總佔比圓餅圖</h4>
+                        <div class="relative h-60 w-full">
+                            <canvas id="purposePieChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 區塊二：時段分布折線圖與數據表 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                        <h3 id="hourSectionTitle" class="text-lg font-bold text-slate-800">平、假日 24小時旅次分布折線圖與明細表</h3>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="hourMetricSelect" onchange="updateHourChart()" class="text-xs font-medium bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="trip_hour">旅次發生時段 (trip_hour)</option>
+                            <option value="trip_od_1_hour">旅次開始時段 (trip_od_1_hour)</option>
+                            <option value="trip_od_2_hour">旅次結束時段 (trip_od_2_hour)</option>
+                        </select>
+                        <select id="chartModeSelect" onchange="updateHourChart()" class="text-xs font-medium bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="count">顯示數值：旅次數 (次)</option>
+                            <option value="percent">顯示數值：時段佔比 (%)</option>
+                        </select>
+                        <button type="button" onclick="downloadChartImage('hourLineChart', '24小時旅次分布折線圖.png')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="image" class="w-3.5 h-3.5 mr-1.5"></i>
+                            儲存圖表
+                        </button>
+                    </div>
+                </div>
+                <div class="p-6 space-y-6">
+                    <div class="relative h-80 w-full bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                        <canvas id="hourLineChart"></canvas>
+                    </div>
+                    <div class="overflow-x-auto" id="hourTableContainer"></div>
+                </div>
+            </div>
+
+            <!-- 區塊三：各旅次目的分時折線圖 -->
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-4">
+                    <div class="flex items-center space-x-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                        <h3 id="purposeHourSectionTitle" class="text-lg font-bold text-slate-800">各旅次目的（家其他 / 家工作 / 非家旅次）分時折線圖</h3>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <select id="purposePeriodSelect" onchange="updatePurposeHourChart()" class="text-xs font-medium bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="total">全週合計 (總效果)</option>
+                            <option value="weekday">僅平日 (Weekday)</option>
+                            <option value="weekend">僅假日 (Weekend)</option>
+                        </select>
+                        <button type="button" onclick="downloadChartImage('purposeHourChart', '各旅次目的分時折線圖.png')" class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs font-medium rounded-lg shadow-xs cursor-pointer">
+                            <i data-lucide="image" class="w-3.5 h-3.5 mr-1.5"></i>
+                            儲存圖表
+                        </button>
+                    </div>
+                </div>
+                <div class="p-6">
+                    <div class="relative h-80 w-full bg-slate-50/50 rounded-xl p-4 border border-slate-100">
+                        <canvas id="purposeHourChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 區塊四：旅行時長分布與來源縣市分布 -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <!-- 旅行時長 -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+                    <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                        <h3 id="durationSectionTitle" class="text-base font-bold text-slate-800">平、假日 旅行時長分布</h3>
+                        <button type="button" onclick="copyTable('durationTable')" class="text-xs text-indigo-600 hover:text-indigo-800 font-medium flex items-center cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 mr-1"></i>複製
+                        </button>
+                    </div>
+                    <div class="p-6 flex-grow flex flex-col justify-between space-y-4">
+                        <div class="relative h-60 w-full bg-slate-50/50 rounded-xl p-3 border border-slate-100">
+                            <canvas id="durationChart"></canvas>
+                        </div>
+                        <div class="overflow-x-auto" id="durationTableContainer"></div>
+                    </div>
+                </div>
+
+                <!-- 來源縣市 -->
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
+                    <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                        <h3 id="originSectionTitle" class="text-base font-bold text-slate-800">平、假日 旅次來源縣市 (Top 10)</h3>
+                        <button type="button" onclick="copyTable('originTable')" class="text-xs text-indigo-600 hover:text-indigo-800 font-medium flex items-center cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5 mr-1"></i>複製
+                        </button>
+                    </div>
+                    <div class="p-6 flex-grow flex flex-col justify-between space-y-4">
+                        <div class="relative h-60 w-full bg-slate-50/50 rounded-xl p-3 border border-slate-100">
+                            <canvas id="originPieChart"></canvas>
+                        </div>
+                        <div class="overflow-x-auto" id="originTableContainer"></div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        // 初始化圖示
+        lucide.createIcons();
+
+        // 安全註冊 ChartDataLabels 插件（防止 CDN 偶發載入順序問題）
+        if (typeof ChartDataLabels !== 'undefined') {
+            Chart.register(ChartDataLabels);
+            Chart.defaults.set('plugins.datalabels', { display: false });
+        }
+
+        // 全域變數儲存解析後的資料與圖表實例
+        let parsedReportData = null;
+        let genderPieChartInstance = null;
+        let agePieChartInstance = null;
+        let purposePieChartInstance = null;
+        let originPieChartInstance = null;
+        let hourChartInstance = null;
+        let purposeHourChartInstance = null;
+        let durationChartInstance = null;
+
+        // 顯示提示訊息
+        function showToast(message, isError = false) {
+            const toast = document.getElementById('toastMessage');
+            const toastText = document.getElementById('toastText');
+            const toastIcon = document.getElementById('toastIcon');
+            
+            toastText.textContent = message;
+            if (isError) {
+                toastIcon.setAttribute('data-lucide', 'alert-circle');
+                toastIcon.classList.remove('text-emerald-400');
+                toastIcon.classList.add('text-rose-400');
+            } else {
+                toastIcon.setAttribute('data-lucide', 'check-circle');
+                toastIcon.classList.remove('text-rose-400');
+                toastIcon.classList.add('text-emerald-400');
+            }
+            lucide.createIcons();
+
+            toast.classList.remove('translate-y-20', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('translate-y-20', 'opacity-0');
+            }, 3500);
+        }
+
+        // 切換貼上原始碼區域
+        function togglePasteArea() {
+            const area = document.getElementById('pasteAreaContainer');
+            area.classList.toggle('hidden');
+        }
+
+        function handlePastedHtml() {
+            const rawHtml = document.getElementById('htmlPasteInput').value;
+            if (!rawHtml || !rawHtml.trim()) {
+                showToast('請先貼上 JASP HTML 原始碼內容！', true);
+                return;
+            }
+            parseJaspHtml(rawHtml, '貼上的_JASP_報表內容.html');
+        }
+
+        // 拖曳與檔案上傳事件綁定
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+
+        // 每次點擊時清空 value，確保重新選擇同一檔案也會觸發 change 事件
+        fileInput.addEventListener('click', function() {
+            this.value = '';
+        });
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.add('border-indigo-500', 'bg-indigo-50');
+        });
+
+        dropZone.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.remove('border-indigo-500', 'bg-indigo-50');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            dropZone.classList.remove('border-indigo-500', 'bg-indigo-50');
+            if (e.dataTransfer && e.dataTransfer.files.length > 0) {
+                handleFile(e.dataTransfer.files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        // 處理上傳檔案
+        function handleFile(file) {
+            const lowerName = file.name.toLowerCase();
+            if (!lowerName.endsWith('.html') && !lowerName.endsWith('.htm')) {
+                showToast('格式不符！請上傳 JASP 匯出的 .html 或 .htm 檔案。', true);
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const htmlContent = e.target.result;
+                    parseJaspHtml(htmlContent, file.name);
+                } catch (err) {
+                    console.error(err);
+                    showToast('解析 HTML 檔案時發生錯誤：' + err.message, true);
+                }
+            };
+            reader.onerror = function() {
+                showToast('讀取檔案失敗，請確認檔案未損毀或未開啟鎖定。', true);
+            };
+            reader.readAsText(file, 'UTF-8');
+        }
+
+        // 重設回到上傳畫面
+        function resetApp() {
+            parsedReportData = null;
+            document.getElementById('fileInput').value = '';
+            document.getElementById('resultSection').classList.add('hidden');
+            document.getElementById('uploadSection').classList.remove('hidden');
+            document.getElementById('actionButtons').style.display = 'none';
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // 核心解析引擎：將 JASP HTML 轉為結構化資料
+        function parseJaspHtml(htmlString, fileName) {
+            const parser = new DOMParser();
+            const doc = parser.parseFromString(htmlString, 'text/html');
+            const analyses = doc.querySelectorAll('.jasp-analysis');
+
+            if (analyses.length === 0) {
+                showToast('找不到 JASP 分析區塊 (.jasp-analysis)，請確認是否為有效的 JASP 報表。', true);
+                return;
+            }
+
+            const data = {
+                fileName: fileName,
+                reportTitle: fileName.replace(/\.(html|htm)$/i, ''),
+                ageGender: {
+                    Weekday: [],
+                    Weekend: [],
+                    Total: []
+                },
+                purpose: [],
+                origin: [],
+                hours: {
+                    trip_hour: [],
+                    trip_od_1_hour: [],
+                    trip_od_2_hour: []
+                },
+                purposeByHour: {
+                    HBO: [],
+                    HBW: [],
+                    NHB: []
+                },
+                duration: []
+            };
+
+            analyses.forEach(section => {
+                const h2 = section.querySelector('h2');
+                const titleText = h2 ? h2.textContent.trim() : '';
+                const firstTable = section.querySelector('table');
+                if (!firstTable) return;
+
+                if (titleText && !titleText.includes('平、假日')) {
+                    data.reportTitle = titleText;
+                }
+
+                const rows = Array.from(firstTable.querySelectorAll('tbody tr'));
+                const headers = Array.from(firstTable.querySelectorAll('thead tr:last-child th')).map(th => th.textContent.trim());
+
+                // 0. 性別 × 年齡層 (period_name, age_group_new, F, M, 總效果)
+                if (headers.includes('age_group_new') && headers.includes('F') && headers.includes('M')) {
+                    let currentPeriod = '';
+                    rows.forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.replace(/\u00a0/g, '').trim());
+                        if (cells.length >= 5) {
+                            if (cells[0] && ['Weekday', 'Weekend', 'Total'].includes(cells[0])) {
+                                currentPeriod = cells[0];
+                            }
+                            if (['Weekday', 'Weekend', 'Total'].includes(currentPeriod) && cells[1] !== '') {
+                                data.ageGender[currentPeriod].push({
+                                    age: cells[1],
+                                    F: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                    M: parseInt(cells[3].replace(/,/g, '')) || 0,
+                                    total: parseInt(cells[4].replace(/,/g, '')) || 0
+                                });
+                            }
+                        }
+                    });
+                }
+                // 1. 旅次目的 (HBO, HBW, NHB)
+                else if (headers.includes('HBO') && headers.includes('HBW')) {
+                    rows.forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
+                        if (cells.length >= 5 && cells[0]) {
+                            data.purpose.push({
+                                period: cells[0],
+                                HBO: parseInt(cells[1].replace(/,/g, '')) || 0,
+                                HBW: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                NHB: parseInt(cells[3].replace(/,/g, '')) || 0,
+                                total: parseInt(cells[4].replace(/,/g, '')) || 0
+                            });
+                        }
+                    });
+                }
+                // 2. 來源縣市 (home_c_name)
+                else if (headers.includes('home_c_name')) {
+                    rows.forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
+                        if (cells.length >= 4 && cells[0]) {
+                            data.origin.push({
+                                city: cells[0],
+                                weekday: parseInt(cells[1].replace(/,/g, '')) || 0,
+                                weekend: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                total: parseInt(cells[3].replace(/,/g, '')) || 0
+                            });
+                        }
+                    });
+                }
+                // 3. 24小時時段 (trip_hour / trip_od_1_hour / trip_od_2_hour)
+                else if (headers.length === 4 && ['trip_hour', 'trip_od_1_hour', 'trip_od_2_hour'].includes(headers[0])) {
+                    const key = headers[0];
+                    if (data.hours[key].length === 0) {
+                        rows.forEach(tr => {
+                            const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
+                            if (cells.length >= 4 && cells[0] !== '') {
+                                data.hours[key].push({
+                                    hour: cells[0],
+                                    weekday: parseInt(cells[1].replace(/,/g, '')) || 0,
+                                    weekend: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                    total: parseInt(cells[3].replace(/,/g, '')) || 0
+                                });
+                            }
+                        });
+                    }
+                }
+                // 4. 旅次目的 x 開始時段 (trip_purpose_new + trip_od_1_hour)
+                else if (headers.includes('trip_purpose_new') && headers.includes('trip_od_1_hour')) {
+                    let currentPurpose = '';
+                    rows.forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.replace(/\u00a0/g, '').trim());
+                        if (cells.length >= 5) {
+                            if (cells[0] && ['HBO', 'HBW', 'NHB', 'Total'].includes(cells[0])) {
+                                currentPurpose = cells[0];
+                            }
+                            if (['HBO', 'HBW', 'NHB'].includes(currentPurpose) && cells[1] !== '') {
+                                data.purposeByHour[currentPurpose].push({
+                                    hour: cells[1],
+                                    weekday: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                    weekend: parseInt(cells[3].replace(/,/g, '')) || 0,
+                                    total: parseInt(cells[4].replace(/,/g, '')) || 0
+                                });
+                            }
+                        }
+                    });
+                }
+                // 5. 旅行時長 (od_dur_minute_flag_new 且只有 4 欄)
+                else if (headers.length === 4 && headers[0] === 'od_dur_minute_flag_new') {
+                    rows.forEach(tr => {
+                        const cells = Array.from(tr.querySelectorAll('td')).map(td => td.textContent.trim());
+                        if (cells.length >= 4 && cells[0] !== '') {
+                            data.duration.push({
+                                range: cells[0],
+                                weekday: parseInt(cells[1].replace(/,/g, '')) || 0,
+                                weekend: parseInt(cells[2].replace(/,/g, '')) || 0,
+                                total: parseInt(cells[3].replace(/,/g, '')) || 0
+                            });
+                        }
+                    });
+                }
+            });
+
+            parsedReportData = data;
+            renderDashboard();
+            showToast(`成功載入並解析「${fileName}」！`);
+        }
+
+        // 渲染整個儀表板
+        function renderDashboard() {
+            document.getElementById('uploadSection').classList.add('hidden');
+            document.getElementById('resultSection').classList.remove('hidden');
+            document.getElementById('actionButtons').style.display = 'flex';
+
+            const data = parsedReportData;
+            document.getElementById('reportMainTitle').textContent = data.reportTitle;
+
+            const hasAgeGender = data.ageGender && data.ageGender.Total && data.ageGender.Total.length > 0;
+            const ageGenderSection = document.getElementById('ageGenderSection');
+            const cnNums = ['一', '二', '三', '四', '五', '六'];
+            let secIdx = 0;
+
+            if (hasAgeGender) {
+                ageGenderSection.classList.remove('hidden');
+                document.getElementById('reportBadge').textContent = '全齡總表分析已生成（含性別與年齡層）';
+                secIdx = 1;
+                renderAgeGenderSection();
+            } else {
+                ageGenderSection.classList.add('hidden');
+                document.getElementById('reportBadge').textContent = '分齡子集分析已生成';
+            }
+
+            document.getElementById('purposeSectionTitle').textContent = `${cnNums[secIdx++]}、平、假日 旅次目的交叉表與佔比圓餅圖`;
+            document.getElementById('hourSectionTitle').textContent = `${cnNums[secIdx++]}、平、假日 24小時旅次分布折線圖與明細表`;
+            document.getElementById('purposeHourSectionTitle').textContent = `${cnNums[secIdx++]}、各旅次目的（家其他 / 家工作 / 非家旅次）分時折線圖`;
+            document.getElementById('durationSectionTitle').textContent = `${cnNums[secIdx++]}、平、假日 旅行時長分布`;
+            document.getElementById('originSectionTitle').textContent = `${cnNums[secIdx++]}、平、假日 旅次來源縣市 (Top 10)`;
+
+            const totalRow = data.purpose.find(r => r.period === '總效果');
+            const weekdayRow = data.purpose.find(r => r.period === 'Weekday');
+            const weekendRow = data.purpose.find(r => r.period === 'Weekend');
+
+            if (totalRow && weekdayRow && weekendRow) {
+                document.getElementById('reportSubTitle').textContent = `來源檔案：${data.fileName} | 總樣本數 (N)：${totalRow.total.toLocaleString()}`;
+                document.getElementById('statWeekday').textContent = `${weekdayRow.total.toLocaleString()} (${((weekdayRow.total/totalRow.total)*100).toFixed(1)}%)`;
+                document.getElementById('statWeekend').textContent = `${weekendRow.total.toLocaleString()} (${((weekendRow.total/totalRow.total)*100).toFixed(1)}%)`;
+            }
+
+            renderPurposeTable();
+            updateHourChart();
+            updatePurposeHourChart();
+            renderDurationSection();
+            renderOriginTable();
+        }
+
+        // 通用圓餅圖配置生成器
+        function createPieChart(canvasId, existingInstance, labels, values, colors) {
+            const ctx = document.getElementById(canvasId).getContext('2d');
+            if (existingInstance) existingInstance.destroy();
+
+            const sum = values.reduce((a, b) => a + b, 0) || 1;
+            return new Chart(ctx, {
+                type: 'pie',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: values,
+                        backgroundColor: colors,
+                        borderColor: '#ffffff',
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: {
+                                usePointStyle: true,
+                                font: { family: "'Inter', 'Microsoft JhengHei', sans-serif", size: 11 }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const val = context.parsed;
+                                    const pct = ((val / sum) * 100).toFixed(2);
+                                    return `${context.label}: ${val.toLocaleString()} 次 (${pct}%)`;
+                                }
+                            }
+                        },
+                        datalabels: {
+                            display: function(context) {
+                                const val = context.dataset.data[context.dataIndex];
+                                return (val / sum) >= 0.04;
+                            },
+                            color: '#ffffff',
+                            font: { weight: 'bold', size: 11, family: "'Inter', 'Microsoft JhengHei', sans-serif" },
+                            formatter: function(value) {
+                                return ((value / sum) * 100).toFixed(1) + '%';
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // 零、渲染性別 × 年齡層（全週 / 平日 / 假日三表 + 圓餅圖）
+        function renderAgeGenderSection() {
+            const ag = parsedReportData.ageGender;
+            const totalRows = ag.Total || [];
+            const dataOnly = totalRows.filter(r => r.age !== '總效果');
+            const summaryRow = totalRows.find(r => r.age === '總效果') || { F: 0, M: 0, total: 1 };
+
+            genderPieChartInstance = createPieChart(
+                'genderPieChart',
+                genderPieChartInstance,
+                ['女性 (F)', '男性 (M)'],
+                [summaryRow.F, summaryRow.M],
+                ['#ec4899', '#3b82f6']
+            );
+
+            agePieChartInstance = createPieChart(
+                'agePieChart',
+                agePieChartInstance,
+                dataOnly.map(r => r.age + ' 歲'),
+                dataOnly.map(r => r.total),
+                ['#6366f1', '#10b981', '#f59e0b', '#8b5cf6', '#64748b']
+            );
+
+            const tablesConfig = [
+                { key: 'Total', title: '全週合計 (Total)', totalLabel: '總效果' },
+                { key: 'Weekday', title: '平日 (Weekday)', totalLabel: '總計' },
+                { key: 'Weekend', title: '假日 (Weekend)', totalLabel: '總計' }
+            ];
+
+            let html = `<div id="ageGenderAllTable" class="space-y-6">`;
+            tablesConfig.forEach(cfg => {
+                const rows = ag[cfg.key] || [];
+                if (rows.length === 0) return;
+                const tot = rows.find(r => r.age === '總效果') || { F: 1, M: 1, total: 1 };
+
+                html += `
+                    <table class="word-table text-right">
+                        <thead>
+                            <tr>
+                                <th class="text-left bg-indigo-50/80 text-indigo-900">${cfg.title}</th>
+                                <th colspan="2" class="text-center">女</th>
+                                <th colspan="2" class="text-center">男</th>
+                                <th colspan="2" class="text-center">合計</th>
+                            </tr>
+                            <tr>
+                                <th class="text-left">年齡層</th>
+                                <th class="text-right">旅次</th>
+                                <th class="text-right">百分比</th>
+                                <th class="text-right">旅次</th>
+                                <th class="text-right">百分比</th>
+                                <th class="text-right">旅次合計</th>
+                                <th class="text-right">合計百分比</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                `;
+
+                rows.forEach(r => {
+                    const isTotal = r.age === '總效果';
+                    const pF = tot.F > 0 ? ((r.F / tot.F) * 100).toFixed(2) + '%' : '0.00%';
+                    const pM = tot.M > 0 ? ((r.M / tot.M) * 100).toFixed(2) + '%' : '0.00%';
+                    const pT = tot.total > 0 ? ((r.total / tot.total) * 100).toFixed(2) + '%' : '0.00%';
+
+                    html += `
+                        <tr class="${isTotal ? 'total-row' : 'hover:bg-slate-50'}">
+                            <td class="text-left font-medium">${isTotal ? cfg.totalLabel : r.age}</td>
+                            <td>${r.F.toLocaleString()}</td>
+                            <td class="text-slate-500">${pF}</td>
+                            <td>${r.M.toLocaleString()}</td>
+                            <td class="text-slate-500">${pM}</td>
+                            <td class="font-semibold">${r.total.toLocaleString()}</td>
+                            <td class="text-slate-600">${pT}</td>
+                        </tr>
+                    `;
+                });
+                html += `</tbody></table>`;
+            });
+            html += `</div>`;
+            document.getElementById('ageGenderTablesContainer').innerHTML = html;
+        }
+
+        // 一、渲染旅次目的交叉表與圓餅圖
+        function renderPurposeTable() {
+            const container = document.getElementById('purposeTableContainer');
+            const rows = parsedReportData.purpose;
+
+            const periodMap = {
+                'Weekday': '平日 (Weekday)',
+                'Weekend': '假日 (Weekend)',
+                '總效果': '總效果 (Total)'
+            };
+
+            const totalRow = rows.find(r => r.period === '總效果');
+            if (totalRow) {
+                purposePieChartInstance = createPieChart(
+                    'purposePieChart',
+                    purposePieChartInstance,
+                    ['家其他 (HBO)', '家工作 (HBW)', '非家旅次 (NHB)'],
+                    [totalRow.HBO, totalRow.HBW, totalRow.NHB],
+                    ['#3b82f6', '#10b981', '#f43f5e']
+                );
+            }
+
+            let html = `
+                <table id="purposeTable" class="word-table text-right">
+                    <thead>
+                        <tr>
+                            <th rowspan="2" class="text-left w-40">區別 (period_name)</th>
+                            <th colspan="2" class="text-center">家其他 (HBO)</th>
+                            <th colspan="2" class="text-center">家工作 (HBW)</th>
+                            <th colspan="2" class="text-center">非家旅次 (NHB)</th>
+                            <th colspan="2" class="text-center">總計</th>
+                        </tr>
+                        <tr>
+                            <th class="text-right">旅次</th>
+                            <th class="text-right">百分比</th>
+                            <th class="text-right">旅次</th>
+                            <th class="text-right">百分比</th>
+                            <th class="text-right">旅次</th>
+                            <th class="text-right">百分比</th>
+                            <th class="text-right">旅次合計</th>
+                            <th class="text-right">合計百分比</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            rows.forEach(r => {
+                const isTotal = r.period === '總效果';
+                const pHBO = r.total > 0 ? ((r.HBO / r.total) * 100).toFixed(2) + '%' : '0.00%';
+                const pHBW = r.total > 0 ? ((r.HBW / r.total) * 100).toFixed(2) + '%' : '0.00%';
+                const pNHB = r.total > 0 ? ((r.NHB / r.total) * 100).toFixed(2) + '%' : '0.00%';
+
+                html += `
+                    <tr class="${isTotal ? 'total-row' : 'hover:bg-slate-50'}">
+                        <td class="text-left font-medium">${periodMap[r.period] || r.period}</td>
+                        <td>${r.HBO.toLocaleString()}</td>
+                        <td class="text-slate-500">${pHBO}</td>
+                        <td>${r.HBW.toLocaleString()}</td>
+                        <td class="text-slate-500">${pHBW}</td>
+                        <td>${r.NHB.toLocaleString()}</td>
+                        <td class="text-slate-500">${pNHB}</td>
+                        <td class="font-semibold">${r.total.toLocaleString()}</td>
+                        <td class="text-slate-600">100.00%</td>
+                    </tr>
+                `;
+            });
+
+            html += `</tbody></table>`;
+            container.innerHTML = html;
+        }
+
+        // 二、更新 24 小時旅次分布折線圖與表格
+        function updateHourChart() {
+            const metric = document.getElementById('hourMetricSelect').value;
+            const mode = document.getElementById('chartModeSelect').value;
+            const rawRows = parsedReportData.hours[metric] || [];
+
+            const dataRows = rawRows.filter(r => r.hour !== '總效果');
+            const totalRow = rawRows.find(r => r.hour === '總效果') || { weekday: 1, weekend: 1, total: 1 };
+
+            const labels = dataRows.map(r => `${r.hour}時`);
+            const weekdayData = dataRows.map(r => mode === 'count' ? r.weekday : Number(((r.weekday / totalRow.weekday) * 100).toFixed(2)));
+            const weekendData = dataRows.map(r => mode === 'count' ? r.weekend : Number(((r.weekend / totalRow.weekend) * 100).toFixed(2)));
+
+            const ctx = document.getElementById('hourLineChart').getContext('2d');
+            if (hourChartInstance) {
+                hourChartInstance.destroy();
+            }
+
+            hourChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '平日 (Weekday)',
+                            data: weekdayData,
+                            borderColor: '#4f46e5',
+                            backgroundColor: 'rgba(79, 70, 229, 0.1)',
+                            borderWidth: 2.5,
+                            pointRadius: 3.5,
+                            pointHoverRadius: 6,
+                            tension: 0.3,
+                            fill: true
+                        },
+                        {
+                            label: '假日 (Weekend)',
+                            data: weekendData,
+                            borderColor: '#f59e0b',
+                            backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                            borderWidth: 2.5,
+                            pointRadius: 3.5,
+                            pointHoverRadius: 6,
+                            tension: 0.3,
+                            fill: true
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false,
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: { usePointStyle: true, font: { family: "'Inter', 'Microsoft JhengHei', sans-serif" } }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let val = context.parsed.y;
+                                    return `${context.dataset.label}: ${mode === 'count' ? val.toLocaleString() + ' 次' : val + '%'}`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#e2e8f0' },
+                            ticks: {
+                                callback: function(value) {
+                                    return mode === 'count' ? value.toLocaleString() : value + '%';
+                                }
+                            }
+                        },
+                        x: {
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+
+            renderHourTable(rawRows, totalRow);
+        }
+
+        function renderHourTable(rows, totalRow) {
+            const container = document.getElementById('hourTableContainer');
+            let html = `
+                <table id="hourDetailTable" class="word-table text-right text-xs">
+                    <thead>
+                        <tr>
+                            <th class="text-left">時段 (小時)</th>
+                            <th>平日旅次</th>
+                            <th>平日百分比</th>
+                            <th>假日旅次</th>
+                            <th>假日百分比</th>
+                            <th>總計旅次</th>
+                            <th>總計百分比</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            rows.forEach(r => {
+                const isTotal = r.hour === '總效果';
+                const pW = totalRow.weekday > 0 ? ((r.weekday / totalRow.weekday) * 100).toFixed(2) + '%' : '0.00%';
+                const pE = totalRow.weekend > 0 ? ((r.weekend / totalRow.weekend) * 100).toFixed(2) + '%' : '0.00%';
+                const pT = totalRow.total > 0 ? ((r.total / totalRow.total) * 100).toFixed(2) + '%' : '0.00%';
+
+                html += `
+                    <tr class="${isTotal ? 'total-row' : 'hover:bg-slate-50'}">
+                        <td class="text-left font-medium">${isTotal ? '總效果' : r.hour + ':00 - ' + r.hour + ':59'}</td>
+                        <td>${r.weekday.toLocaleString()}</td>
+                        <td class="text-slate-500">${pW}</td>
+                        <td>${r.weekend.toLocaleString()}</td>
+                        <td class="text-slate-500">${pE}</td>
+                        <td class="font-semibold">${r.total.toLocaleString()}</td>
+                        <td class="text-slate-600">${pT}</td>
+                    </tr>
+                `;
+            });
+
+            html += `</tbody></table>`;
+            container.innerHTML = html;
+        }
+
+        // 三、更新各旅次目的分時折線圖
+        function updatePurposeHourChart() {
+            const period = document.getElementById('purposePeriodSelect').value;
+            const hboRows = (parsedReportData.purposeByHour.HBO || []).filter(r => r.hour !== '總效果');
+            const hbwRows = (parsedReportData.purposeByHour.HBW || []).filter(r => r.hour !== '總效果');
+            const nhbRows = (parsedReportData.purposeByHour.NHB || []).filter(r => r.hour !== '總效果');
+
+            const labels = hboRows.map(r => `${r.hour}時`);
+            const ctx = document.getElementById('purposeHourChart').getContext('2d');
+            if (purposeHourChartInstance) {
+                purposeHourChartInstance.destroy();
+            }
+
+            purposeHourChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        {
+                            label: '家其他 (HBO)',
+                            data: hboRows.map(r => r[period]),
+                            borderColor: '#3b82f6',
+                            backgroundColor: '#3b82f6',
+                            borderWidth: 2,
+                            pointRadius: 3,
+                            tension: 0.3
+                        },
+                        {
+                            label: '家工作 (HBW)',
+                            data: hbwRows.map(r => r[period]),
+                            borderColor: '#10b981',
+                            backgroundColor: '#10b981',
+                            borderWidth: 2,
+                            pointRadius: 3,
+                            tension: 0.3
+                        },
+                        {
+                            label: '非家旅次 (NHB)',
+                            data: nhbRows.map(r => r[period]),
+                            borderColor: '#f43f5e',
+                            backgroundColor: '#f43f5e',
+                            borderWidth: 2,
+                            pointRadius: 3,
+                            tension: 0.3
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top', labels: { usePointStyle: true } }
+                    },
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: '#e2e8f0' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+        }
+
+        // 四、渲染旅行時長分布
+        function renderDurationSection() {
+            const rows = parsedReportData.duration || [];
+            const dataRows = rows.filter(r => r.range !== '總效果');
+            const totalRow = rows.find(r => r.range === '總效果') || { weekday: 1, weekend: 1, total: 1 };
+
+            const ctx = document.getElementById('durationChart').getContext('2d');
+            if (durationChartInstance) durationChartInstance.destroy();
+
+            durationChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: dataRows.map(r => r.range + '分'),
+                    datasets: [
+                        {
+                            label: '平日 (Weekday) %',
+                            data: dataRows.map(r => ((r.weekday / totalRow.weekday) * 100).toFixed(1)),
+                            borderColor: '#6366f1',
+                            borderWidth: 2,
+                            tension: 0.3
+                        },
+                        {
+                            label: '假日 (Weekend) %',
+                            data: dataRows.map(r => ((r.weekend / totalRow.weekend) * 100).toFixed(1)),
+                            borderColor: '#ec4899',
+                            borderWidth: 2,
+                            tension: 0.3
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'top', labels: { usePointStyle: true } } },
+                    scales: {
+                        y: { beginAtZero: true, ticks: { callback: v => v + '%' } },
+                        x: { grid: { display: false } }
+                    }
+                }
+            });
+
+            let html = `
+                <table id="durationTable" class="word-table text-right text-xs">
+                    <thead>
+                        <tr>
+                            <th class="text-left">停留區間(分)</th>
+                            <th>平日</th>
+                            <th>假日</th>
+                            <th>總計</th>
+                            <th>佔比</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            rows.forEach(r => {
+                const isTotal = r.range === '總效果';
+                const pct = totalRow.total > 0 ? ((r.total / totalRow.total) * 100).toFixed(2) + '%' : '0%';
+                html += `
+                    <tr class="${isTotal ? 'total-row' : ''}">
+                        <td class="text-left font-medium">${r.range}</td>
+                        <td>${r.weekday.toLocaleString()}</td>
+                        <td>${r.weekend.toLocaleString()}</td>
+                        <td class="font-semibold">${r.total.toLocaleString()}</td>
+                        <td class="text-slate-500">${pct}</td>
+                    </tr>
+                `;
+            });
+            html += `</tbody></table>`;
+            document.getElementById('durationTableContainer').innerHTML = html;
+        }
+
+        // 五、渲染來源縣市表格與圓餅圖
+        function renderOriginTable() {
+            const rows = parsedReportData.origin || [];
+            const totalRow = rows.find(r => r.city === '總效果') || { weekday: 0, weekend: 0, total: 1 };
+            const nonTotal = rows.filter(r => r.city !== '總效果').sort((a, b) => b.total - a.total);
+            
+            const top3 = nonTotal.slice(0, 3);
+            const othersSum = nonTotal.slice(3).reduce((acc, cur) => acc + cur.total, 0);
+            const pieLabels = top3.map(r => r.city);
+            const pieValues = top3.map(r => r.total);
+            if (othersSum > 0) {
+                pieLabels.push('其他縣市');
+                pieValues.push(othersSum);
+            }
+            originPieChartInstance = createPieChart(
+                'originPieChart',
+                originPieChartInstance,
+                pieLabels,
+                pieValues,
+                ['#4f46e5', '#10b981', '#f59e0b', '#94a3b8']
+            );
+
+            const sortedData = nonTotal.slice(0, 10);
+            if (rows.find(r => r.city === '總效果')) {
+                sortedData.push(rows.find(r => r.city === '總效果'));
+            }
+
+            let html = `
+                <table id="originTable" class="word-table text-right text-xs">
+                    <thead>
+                        <tr>
+                            <th class="text-left">來源縣市</th>
+                            <th>平日</th>
+                            <th>假日</th>
+                            <th>總旅次</th>
+                            <th>佔比</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            sortedData.forEach(r => {
+                const isTotal = r.city === '總效果';
+                const pct = totalRow.total > 0 ? ((r.total / totalRow.total) * 100).toFixed(2) + '%' : '0%';
+                html += `
+                    <tr class="${isTotal ? 'total-row' : ''}">
+                        <td class="text-left font-medium">${r.city}</td>
+                        <td>${r.weekday.toLocaleString()}</td>
+                        <td>${r.weekend.toLocaleString()}</td>
+                        <td class="font-semibold">${r.total.toLocaleString()}</td>
+                        <td class="text-slate-500">${pct}</td>
+                    </tr>
+                `;
+            });
+            html += `</tbody></table>`;
+            document.getElementById('originTableContainer').innerHTML = html;
+        }
+
+        // 工具函數：複製表格 HTML 到剪貼簿
+        function copyTable(tableId) {
+            const el = document.getElementById(tableId);
+            if (!el) return;
+
+            const range = document.createRange();
+            range.selectNode(el);
+            window.getSelection().removeAllRanges();
+            window.getSelection().addRange(range);
+            try {
+                document.execCommand('copy');
+                showToast('已複製表格！可直接貼上至 Word 或 Excel');
+            } catch (err) {
+                showToast('複製失敗，請手動選取表格複製', true);
+            }
+            window.getSelection().removeAllRanges();
+        }
+
+        // 工具函數：下載圖表為 PNG
+        function downloadChartImage(canvasId, fileName) {
+            const canvas = document.getElementById(canvasId);
+            if (!canvas) return;
+            const link = document.createElement('a');
+            link.download = fileName;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+            showToast(`已下載圖表：${fileName}`);
+        }
+
+        // 匯出完整 Word (.doc) 報表
+        function exportToWord() {
+            if (!parsedReportData) return;
+
+            const title = parsedReportData.reportTitle;
+            const hasAgeGender = parsedReportData.ageGender && parsedReportData.ageGender.Total && parsedReportData.ageGender.Total.length > 0;
+            const cnNums = ['一', '二', '三', '四', '五', '六'];
+            let idx = 0;
+
+            let ageGenderHtml = '';
+            if (hasAgeGender) {
+                const genderPieImg = document.getElementById('genderPieChart').toDataURL('image/png');
+                const agePieImg = document.getElementById('agePieChart').toDataURL('image/png');
+                const ageTablesHtml = document.getElementById('ageGenderAllTable').innerHTML;
+                ageGenderHtml = `
+                    <h2>${cnNums[idx++]}、性別與年齡層分布表（全週 / 平日 / 假日）與圓餅圖</h2>
+                    <div class="chart-box">
+                        <img src="${genderPieImg}" width="290" />
+                        <img src="${agePieImg}" width="290" />
+                    </div>
+                    ${ageTablesHtml}
+                `;
+            }
+
+            const purposeTableHtml = document.getElementById('purposeTable').outerHTML;
+            const purposePieImg = document.getElementById('purposePieChart').toDataURL('image/png');
+            const hourTableHtml = document.getElementById('hourDetailTable').outerHTML;
+            const durationTableHtml = document.getElementById('durationTable').outerHTML;
+            const originTableHtml = document.getElementById('originTable').outerHTML;
+            const originPieImg = document.getElementById('originPieChart').toDataURL('image/png');
+
+            const hourChartImg = document.getElementById('hourLineChart').toDataURL('image/png');
+            const purposeChartImg = document.getElementById('purposeHourChart').toDataURL('image/png');
+
+            const wordHtml = `
+                <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+                <head>
+                    <meta charset='utf-8'>
+                    <title>${title}</title>
+                    <style>
+                        body { font-family: "Microsoft JhengHei", "微軟正黑體", sans-serif; font-size: 11pt; }
+                        h1 { font-size: 18pt; color: #1e293b; border-bottom: 2px solid #4f46e5; padding-bottom: 6px; }
+                        h2 { font-size: 14pt; color: #334155; margin-top: 20px; }
+                        table { border-collapse: collapse; width: 100%; margin-top: 10px; margin-bottom: 16px; font-size: 10pt; }
+                        th, td { border: 1px solid #64748b; padding: 6px 8px; text-align: right; }
+                        th { background-color: #f1f5f9; font-weight: bold; }
+                        td:first-child, th:first-child { text-align: left; }
+                        tr.total-row td { font-weight: bold; background-color: #f8fafc; }
+                        .chart-box { text-align: center; margin: 16px 0; }
+                    </style>
+                </head>
+                <body>
+                    <h1>${title} - 統計分析報表</h1>
+                    <p>資料來源：${parsedReportData.fileName}</p>
+
+                    ${ageGenderHtml}
+                    
+                    <h2>${cnNums[idx++]}、平、假日 旅次目的交叉表與佔比圓餅圖</h2>
+                    ${purposeTableHtml}
+                    <div class="chart-box">
+                        <img src="${purposePieImg}" width="420" />
+                    </div>
+
+                    <h2>${cnNums[idx++]}、平、假日 24小時旅次分布折線圖與明細表</h2>
+                    <div class="chart-box">
+                        <img src="${hourChartImg}" width="600" />
+                    </div>
+                    ${hourTableHtml}
+
+                    <h2>${cnNums[idx++]}、各旅次目的分時折線圖</h2>
+                    <div class="chart-box">
+                        <img src="${purposeChartImg}" width="600" />
+                    </div>
+
+                    <h2>${cnNums[idx++]}、平、假日 旅行時長分布</h2>
+                    ${durationTableHtml}
+
+                    <h2>${cnNums[idx++]}、平、假日 旅次來源縣市 (Top 10)</h2>
+                    <div class="chart-box">
+                        <img src="${originPieImg}" width="420" />
+                    </div>
+                    ${originTableHtml}
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob(['\ufeff', wordHtml], { type: 'application/msword' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${title}_轉換報表.doc`;
+            link.click();
+            URL.revokeObjectURL(url);
+            showToast('Word (.doc) 報表已開始下載！');
+        }
+
+        // 載入「V_202403_D_屏科大」(全齡總表) 完整範例數據
+        function loadFullSampleData() {
+            parsedReportData = {
+                fileName: 'V_202403_D_屏科大.html (全齡總表範例)',
+                reportTitle: '2024年3月_屏科大_抵達',
+                ageGender: {
+                    Weekday: [
+                        { age: '18-22', F: 5440, M: 8078, total: 13518 },
+                        { age: '23-39', F: 3830, M: 3831, total: 7661 },
+                        { age: '40-64', F: 11967, M: 9206, total: 21173 },
+                        { age: '65-74', F: 626, M: 647, total: 1273 },
+                        { age: 'over75', F: 113, M: 68, total: 181 },
+                        { age: '總效果', F: 21976, M: 21830, total: 43806 }
+                    ],
+                    Weekend: [
+                        { age: '18-22', F: 1337, M: 2675, total: 4012 },
+                        { age: '23-39', F: 1727, M: 2047, total: 3774 },
+                        { age: '40-64', F: 4583, M: 3726, total: 8309 },
+                        { age: '65-74', F: 396, M: 309, total: 705 },
+                        { age: 'over75', F: 44, M: 66, total: 110 },
+                        { age: '總效果', F: 8087, M: 8823, total: 16910 }
+                    ],
+                    Total: [
+                        { age: '18-22', F: 6777, M: 10753, total: 17530 },
+                        { age: '23-39', F: 5557, M: 5878, total: 11435 },
+                        { age: '40-64', F: 16550, M: 12932, total: 29482 },
+                        { age: '65-74', F: 1022, M: 956, total: 1978 },
+                        { age: 'over75', F: 157, M: 134, total: 291 },
+                        { age: '總效果', F: 30063, M: 30653, total: 60716 }
+                    ]
+                },
+                purpose: [
+                    { period: 'Weekday', HBO: 16410, HBW: 7261, NHB: 20135, total: 43806 },
+                    { period: 'Weekend', HBO: 6562, HBW: 1400, NHB: 8948, total: 16910 },
+                    { period: '總效果', HBO: 22972, HBW: 8661, NHB: 29083, total: 60716 }
+                ],
+                origin: [
+                    { city: '屏東縣', weekday: 40150, weekend: 14160, total: 54310 },
+                    { city: '高雄市', weekday: 2473, weekend: 1578, total: 4051 },
+                    { city: '臺南市', weekday: 559, weekend: 401, total: 960 },
+                    { city: '臺中市', weekday: 262, weekend: 211, total: 473 },
+                    { city: '新北市', weekday: 88, weekend: 113, total: 201 },
+                    { city: '桃園市', weekday: 65, weekend: 84, total: 149 },
+                    { city: '雲林縣', weekday: 54, weekend: 55, total: 109 },
+                    { city: '臺北市', weekday: 38, weekend: 38, total: 76 },
+                    { city: '臺東縣', weekday: 20, weekend: 48, total: 68 },
+                    { city: '彰化縣', weekday: 9, weekend: 47, total: 56 },
+                    { city: '總效果', weekday: 43806, weekend: 16910, total: 60716 }
+                ],
+                hours: {
+                    trip_hour: [
+                        { hour: '0', weekday: 596, weekend: 356, total: 952 }, { hour: '1', weekday: 498, weekend: 319, total: 817 },
+                        { hour: '2', weekday: 494, weekend: 289, total: 783 }, { hour: '3', weekday: 397, weekend: 233, total: 630 },
+                        { hour: '4', weekday: 357, weekend: 224, total: 581 }, { hour: '5', weekday: 433, weekend: 198, total: 631 },
+                        { hour: '6', weekday: 676, weekend: 366, total: 1042 }, { hour: '7', weekday: 1608, weekend: 766, total: 2374 },
+                        { hour: '8', weekday: 3755, weekend: 1257, total: 5012 }, { hour: '9', weekday: 3255, weekend: 913, total: 4168 },
+                        { hour: '10', weekday: 3473, weekend: 1008, total: 4481 }, { hour: '11', weekday: 1925, weekend: 842, total: 2767 },
+                        { hour: '12', weekday: 2870, weekend: 1068, total: 3938 }, { hour: '13', weekday: 5584, weekend: 1138, total: 6722 },
+                        { hour: '14', weekday: 2000, weekend: 1089, total: 3089 }, { hour: '15', weekday: 2993, weekend: 991, total: 3984 },
+                        { hour: '16', weekday: 1848, weekend: 968, total: 2816 }, { hour: '17', weekday: 2955, weekend: 885, total: 3840 },
+                        { hour: '18', weekday: 2315, weekend: 727, total: 3042 }, { hour: '19', weekday: 1579, weekend: 756, total: 2335 },
+                        { hour: '20', weekday: 1357, weekend: 756, total: 2113 }, { hour: '21', weekday: 1148, weekend: 698, total: 1846 },
+                        { hour: '22', weekday: 918, weekend: 612, total: 1530 }, { hour: '23', weekday: 772, weekend: 451, total: 1223 },
+                        { hour: '總效果', weekday: 43806, weekend: 16910, total: 60716 }
+                    ],
+                    trip_od_1_hour: [
+                        { hour: '0', weekday: 593, weekend: 345, total: 938 }, { hour: '1', weekday: 490, weekend: 320, total: 810 },
+                        { hour: '2', weekday: 474, weekend: 277, total: 751 }, { hour: '3', weekday: 379, weekend: 236, total: 615 },
+                        { hour: '4', weekday: 366, weekend: 210, total: 576 }, { hour: '5', weekday: 464, weekend: 232, total: 696 },
+                        { hour: '6', weekday: 971, weekend: 593, total: 1564 }, { hour: '7', weekday: 1829, weekend: 966, total: 2795 },
+                        { hour: '8', weekday: 3722, weekend: 1198, total: 4920 }, { hour: '9', weekday: 3264, weekend: 989, total: 4253 },
+                        { hour: '10', weekday: 3534, weekend: 1033, total: 4567 }, { hour: '11', weekday: 1982, weekend: 883, total: 2865 },
+                        { hour: '12', weekday: 2927, weekend: 1085, total: 4012 }, { hour: '13', weekday: 5599, weekend: 1144, total: 6743 },
+                        { hour: '14', weekday: 2005, weekend: 1071, total: 3076 }, { hour: '15', weekday: 3030, weekend: 1002, total: 4032 },
+                        { hour: '16', weekday: 2075, weekend: 946, total: 3021 }, { hour: '17', weekday: 2847, weekend: 856, total: 3703 },
+                        { hour: '18', weekday: 2128, weekend: 756, total: 2884 }, { hour: '19', weekday: 1580, weekend: 755, total: 2335 },
+                        { hour: '20', weekday: 1353, weekend: 782, total: 2135 }, { hour: '21', weekday: 1101, weekend: 666, total: 1767 },
+                        { hour: '22', weekday: 921, weekend: 506, total: 1427 }, { hour: '23', weekday: 735, weekend: 427, total: 1162 },
+                        { hour: '總效果', weekday: 43806, weekend: 16910, total: 60716 }
+                    ],
+                    trip_od_2_hour: [
+                        { hour: '0', weekday: 569, weekend: 370, total: 939 }, { hour: '1', weekday: 480, weekend: 333, total: 813 },
+                        { hour: '2', weekday: 492, weekend: 273, total: 765 }, { hour: '3', weekday: 396, weekend: 235, total: 631 },
+                        { hour: '4', weekday: 374, weekend: 220, total: 594 }, { hour: '5', weekday: 451, weekend: 202, total: 653 },
+                        { hour: '6', weekday: 674, weekend: 371, total: 1045 }, { hour: '7', weekday: 1533, weekend: 698, total: 2231 },
+                        { hour: '8', weekday: 3755, weekend: 1257, total: 5012 }, { hour: '9', weekday: 3255, weekend: 913, total: 4168 },
+                        { hour: '10', weekday: 3473, weekend: 1008, total: 4481 }, { hour: '11', weekday: 1925, weekend: 842, total: 2767 },
+                        { hour: '12', weekday: 2841, weekend: 1041, total: 3882 }, { hour: '13', weekday: 5599, weekend: 1144, total: 6743 },
+                        { hour: '14', weekday: 2005, weekend: 1071, total: 3076 }, { hour: '15', weekday: 3030, weekend: 1002, total: 4032 },
+                        { hour: '16', weekday: 1852, weekend: 954, total: 2806 }, { hour: '17', weekday: 2931, weekend: 880, total: 3811 },
+                        { hour: '18', weekday: 2331, weekend: 744, total: 3075 }, { hour: '19', weekday: 1615, weekend: 752, total: 2367 },
+                        { hour: '20', weekday: 1370, weekend: 745, total: 2115 }, { hour: '21', weekday: 1156, weekend: 701, total: 1857 },
+                        { hour: '22', weekday: 914, weekend: 624, total: 1538 }, { hour: '23', weekday: 777, weekend: 479, total: 1256 },
+                        { hour: '總效果', weekday: 43806, weekend: 16910, total: 60716 }
+                    ]
+                },
+                purposeByHour: {
+                    HBO: [
+                        { hour: '0', weekday: 225, weekend: 145, total: 370 }, { hour: '1', weekday: 173, weekend: 109, total: 282 },
+                        { hour: '2', weekday: 126, weekend: 79, total: 205 }, { hour: '3', weekday: 140, weekend: 63, total: 203 },
+                        { hour: '4', weekday: 98, weekend: 74, total: 172 }, { hour: '5', weekday: 177, weekend: 78, total: 255 },
+                        { hour: '6', weekday: 353, weekend: 278, total: 631 }, { hour: '7', weekday: 631, weekend: 385, total: 1016 },
+                        { hour: '8', weekday: 1441, weekend: 373, total: 1814 }, { hour: '9', weekday: 1142, weekend: 260, total: 1402 },
+                        { hour: '10', weekday: 1288, weekend: 272, total: 1560 }, { hour: '11', weekday: 578, weekend: 264, total: 842 },
+                        { hour: '12', weekday: 1008, weekend: 313, total: 1321 }, { hour: '13', weekday: 2288, weekend: 423, total: 2711 },
+                        { hour: '14', weekday: 539, weekend: 356, total: 895 }, { hour: '15', weekday: 900, weekend: 330, total: 1230 },
+                        { hour: '16', weekday: 653, weekend: 337, total: 990 }, { hour: '17', weekday: 1079, weekend: 361, total: 1440 },
+                        { hour: '18', weekday: 880, weekend: 357, total: 1237 }, { hour: '19', weekday: 688, weekend: 438, total: 1126 },
+                        { hour: '20', weekday: 625, weekend: 442, total: 1067 }, { hour: '21', weekday: 568, weekend: 372, total: 940 },
+                        { hour: '22', weekday: 470, weekend: 243, total: 713 }, { hour: '23', weekday: 340, weekend: 210, total: 550 }
+                    ],
+                    HBW: [
+                        { hour: '0', weekday: 47, weekend: 25, total: 72 }, { hour: '1', weekday: 41, weekend: 13, total: 54 },
+                        { hour: '2', weekday: 38, weekend: 12, total: 50 }, { hour: '3', weekday: 23, weekend: 10, total: 33 },
+                        { hour: '4', weekday: 30, weekend: 10, total: 40 }, { hour: '5', weekday: 43, weekend: 18, total: 61 },
+                        { hour: '6', weekday: 230, weekend: 55, total: 285 }, { hour: '7', weekday: 595, weekend: 99, total: 694 },
+                        { hour: '8', weekday: 1150, weekend: 119, total: 1269 }, { hour: '9', weekday: 843, weekend: 115, total: 958 },
+                        { hour: '10', weekday: 723, weekend: 107, total: 830 }, { hour: '11', weekday: 261, weekend: 84, total: 345 },
+                        { hour: '12', weekday: 328, weekend: 77, total: 405 }, { hour: '13', weekday: 936, weekend: 103, total: 1039 },
+                        { hour: '14', weekday: 221, weekend: 76, total: 297 }, { hour: '15', weekday: 356, weekend: 77, total: 433 },
+                        { hour: '16', weekday: 215, weekend: 62, total: 277 }, { hour: '17', weekday: 369, weekend: 72, total: 441 },
+                        { hour: '18', weekday: 273, weekend: 50, total: 323 }, { hour: '19', weekday: 155, weekend: 46, total: 201 },
+                        { hour: '20', weekday: 132, weekend: 47, total: 179 }, { hour: '21', weekday: 96, weekend: 48, total: 144 },
+                        { hour: '22', weekday: 89, weekend: 41, total: 130 }, { hour: '23', weekday: 67, weekend: 34, total: 101 }
+                    ],
+                    NHB: [
+                        { hour: '0', weekday: 321, weekend: 175, total: 496 }, { hour: '1', weekday: 276, weekend: 198, total: 474 },
+                        { hour: '2', weekday: 310, weekend: 186, total: 496 }, { hour: '3', weekday: 216, weekend: 163, total: 379 },
+                        { hour: '4', weekday: 238, weekend: 126, total: 364 }, { hour: '5', weekday: 244, weekend: 136, total: 380 },
+                        { hour: '6', weekday: 388, weekend: 260, total: 648 }, { hour: '7', weekday: 603, weekend: 482, total: 1085 },
+                        { hour: '8', weekday: 1131, weekend: 706, total: 1837 }, { hour: '9', weekday: 1279, weekend: 614, total: 1893 },
+                        { hour: '10', weekday: 1523, weekend: 654, total: 2177 }, { hour: '11', weekday: 1143, weekend: 535, total: 1678 },
+                        { hour: '12', weekday: 1591, weekend: 695, total: 2286 }, { hour: '13', weekday: 2375, weekend: 618, total: 2993 },
+                        { hour: '14', weekday: 1245, weekend: 639, total: 1884 }, { hour: '15', weekday: 1774, weekend: 595, total: 2369 },
+                        { hour: '16', weekday: 1207, weekend: 547, total: 1754 }, { hour: '17', weekday: 1399, weekend: 423, total: 1822 },
+                        { hour: '18', weekday: 975, weekend: 349, total: 1324 }, { hour: '19', weekday: 737, weekend: 271, total: 1008 },
+                        { hour: '20', weekday: 596, weekend: 293, total: 889 }, { hour: '21', weekday: 437, weekend: 246, total: 683 },
+                        { hour: '22', weekday: 362, weekend: 222, total: 584 }, { hour: '23', weekday: 328, weekend: 183, total: 511 }
+                    ]
+                },
+                duration: [
+                    { range: '0-9', weekday: 17703, weekend: 6535, total: 24238 },
+                    { range: '10-19', weekday: 16850, weekend: 4906, total: 21756 },
+                    { range: '20-29', weekday: 3745, weekend: 1670, total: 5415 },
+                    { range: '30-39', weekday: 2122, weekend: 1182, total: 3304 },
+                    { range: '40-49', weekday: 1086, weekend: 737, total: 1823 },
+                    { range: '50-59', weekday: 630, weekend: 513, total: 1143 },
+                    { range: '60-120', weekday: 953, weekend: 872, total: 1825 },
+                    { range: 'above120', weekday: 717, weekend: 495, total: 1212 },
+                    { range: '總效果', weekday: 43806, weekend: 16910, total: 60716 }
+                ]
+            };
+            renderDashboard();
+            showToast('已載入「V_202403_D_屏科大」(全齡總表) 範例報表！');
+        }
+
+        // 載入「V_202403_18_22_D_屏科大」(18-22歲子集) 完整範例數據
+        function loadSampleData() {
+            parsedReportData = {
+                fileName: 'V_202403_18_22_D_屏科大.html (18-22歲子集範例)',
+                reportTitle: '2024年3月_屏科大_抵達 (18-22歲)',
+                ageGender: { Weekday: [], Weekend: [], Total: [] },
+                purpose: [
+                    { period: 'Weekday', HBO: 5830, HBW: 2149, NHB: 5539, total: 13518 },
+                    { period: 'Weekend', HBO: 1819, HBW: 357, NHB: 1836, total: 4012 },
+                    { period: '總效果', HBO: 7649, HBW: 2506, NHB: 7375, total: 17530 }
+                ],
+                origin: [
+                    { city: '屏東縣', weekday: 12728, weekend: 3705, total: 16433 },
+                    { city: '高雄市', weekday: 552, weekend: 157, total: 709 },
+                    { city: '臺南市', weekday: 130, weekend: 63, total: 193 },
+                    { city: '臺中市', weekday: 62, weekend: 45, total: 107 },
+                    { city: '雲林縣', weekday: 16, weekend: 8, total: 24 },
+                    { city: '桃園市', weekday: 5, weekend: 9, total: 14 },
+                    { city: '臺北市', weekday: 9, weekend: 3, total: 12 },
+                    { city: '宜蘭縣', weekday: 1, weekend: 9, total: 10 },
+                    { city: '新竹市', weekday: 7, weekend: 1, total: 8 },
+                    { city: '嘉義市', weekday: 3, weekend: 4, total: 7 },
+                    { city: '總效果', weekday: 13518, weekend: 4012, total: 17530 }
+                ],
+                hours: {
+                    trip_hour: [
+                        { hour: '0', weekday: 169, weekend: 103, total: 272 },
+                        { hour: '1', weekday: 145, weekend: 101, total: 246 },
+                        { hour: '2', weekday: 148, weekend: 92, total: 240 },
+                        { hour: '3', weekday: 125, weekend: 71, total: 196 },
+                        { hour: '4', weekday: 103, weekend: 80, total: 183 },
+                        { hour: '5', weekday: 90, weekend: 52, total: 142 },
+                        { hour: '6', weekday: 141, weekend: 58, total: 199 },
+                        { hour: '7', weekday: 324, weekend: 127, total: 451 },
+                        { hour: '8', weekday: 1119, weekend: 199, total: 1318 },
+                        { hour: '9', weekday: 954, weekend: 166, total: 1120 },
+                        { hour: '10', weekday: 1086, weekend: 200, total: 1286 },
+                        { hour: '11', weekday: 471, weekend: 160, total: 631 },
+                        { hour: '12', weekday: 853, weekend: 231, total: 1084 },
+                        { hour: '13', weekday: 2116, weekend: 297, total: 2413 },
+                        { hour: '14', weekday: 526, weekend: 267, total: 793 },
+                        { hour: '15', weekday: 1021, weekend: 258, total: 1279 },
+                        { hour: '16', weekday: 541, weekend: 213, total: 754 },
+                        { hour: '17', weekday: 1008, weekend: 215, total: 1223 },
+                        { hour: '18', weekday: 792, weekend: 184, total: 976 },
+                        { hour: '19', weekday: 520, weekend: 211, total: 731 },
+                        { hour: '20', weekday: 397, weekend: 225, total: 622 },
+                        { hour: '21', weekday: 348, weekend: 184, total: 532 },
+                        { hour: '22', weekday: 268, weekend: 193, total: 461 },
+                        { hour: '23', weekday: 253, weekend: 125, total: 378 },
+                        { hour: '總效果', weekday: 13518, weekend: 4012, total: 17530 }
+                    ],
+                    trip_od_1_hour: [
+                        { hour: '0', weekday: 165, weekend: 95, total: 260 },
+                        { hour: '1', weekday: 149, weekend: 104, total: 253 },
+                        { hour: '2', weekday: 144, weekend: 90, total: 234 },
+                        { hour: '3', weekday: 117, weekend: 74, total: 191 },
+                        { hour: '4', weekday: 108, weekend: 72, total: 180 },
+                        { hour: '5', weekday: 100, weekend: 52, total: 152 },
+                        { hour: '6', weekday: 157, weekend: 79, total: 236 },
+                        { hour: '7', weekday: 365, weekend: 140, total: 505 },
+                        { hour: '8', weekday: 1110, weekend: 187, total: 1297 },
+                        { hour: '9', weekday: 924, weekend: 159, total: 1083 },
+                        { hour: '10', weekday: 1087, weekend: 195, total: 1282 },
+                        { hour: '11', weekday: 482, weekend: 176, total: 658 },
+                        { hour: '12', weekday: 886, weekend: 234, total: 1120 },
+                        { hour: '13', weekday: 2088, weekend: 316, total: 2404 },
+                        { hour: '14', weekday: 535, weekend: 268, total: 803 },
+                        { hour: '15', weekday: 1000, weekend: 245, total: 1245 },
+                        { hour: '16', weekday: 595, weekend: 212, total: 807 },
+                        { hour: '17', weekday: 1011, weekend: 216, total: 1227 },
+                        { hour: '18', weekday: 741, weekend: 203, total: 944 },
+                        { hour: '19', weekday: 515, weekend: 211, total: 726 },
+                        { hour: '20', weekday: 387, weekend: 232, total: 619 },
+                        { hour: '21', weekday: 342, weekend: 173, total: 515 },
+                        { hour: '22', weekday: 276, weekend: 157, total: 433 },
+                        { hour: '23', weekday: 234, weekend: 122, total: 356 },
+                        { hour: '總效果', weekday: 13518, weekend: 4012, total: 17530 }
+                    ],
+                    trip_od_2_hour: [
+                        { hour: '0', weekday: 167, weekend: 109, total: 276 },
+                        { hour: '1', weekday: 141, weekend: 106, total: 247 },
+                        { hour: '2', weekday: 146, weekend: 87, total: 233 },
+                        { hour: '3', weekday: 118, weekend: 73, total: 191 },
+                        { hour: '4', weekday: 106, weekend: 74, total: 180 },
+                        { hour: '5', weekday: 96, weekend: 52, total: 148 },
+                        { hour: '6', weekday: 136, weekend: 62, total: 198 },
+                        { hour: '7', weekday: 323, weekend: 123, total: 446 },
+                        { hour: '8', weekday: 1114, weekend: 201, total: 1315 },
+                        { hour: '9', weekday: 962, weekend: 171, total: 1133 },
+                        { hour: '10', weekday: 1096, weekend: 198, total: 1294 },
+                        { hour: '11', weekday: 454, weekend: 158, total: 612 },
+                        { hour: '12', weekday: 842, weekend: 229, total: 1071 },
+                        { hour: '13', weekday: 2131, weekend: 297, total: 2428 },
+                        { hour: '14', weekday: 520, weekend: 255, total: 775 },
+                        { hour: '15', weekday: 1032, weekend: 255, total: 1287 },
+                        { hour: '16', weekday: 537, weekend: 219, total: 756 },
+                        { hour: '17', weekday: 1007, weekend: 219, total: 1226 },
+                        { hour: '18', weekday: 791, weekend: 186, total: 977 },
+                        { hour: '19', weekday: 526, weekend: 197, total: 723 },
+                        { hour: '20', weekday: 406, weekend: 216, total: 622 },
+                        { hour: '21', weekday: 348, weekend: 187, total: 535 },
+                        { hour: '22', weekday: 259, weekend: 197, total: 456 },
+                        { hour: '23', weekday: 260, weekend: 141, total: 401 },
+                        { hour: '總效果', weekday: 13518, weekend: 4012, total: 17530 }
+                    ]
+                },
+                purposeByHour: {
+                    HBO: [
+                        { hour: '0', weekday: 78, weekend: 49, total: 127 }, { hour: '1', weekday: 55, weekend: 41, total: 96 },
+                        { hour: '2', weekday: 43, weekend: 25, total: 68 }, { hour: '3', weekday: 43, weekend: 19, total: 62 },
+                        { hour: '4', weekday: 27, weekend: 24, total: 51 }, { hour: '5', weekday: 27, weekend: 17, total: 44 },
+                        { hour: '6', weekday: 48, weekend: 30, total: 78 }, { hour: '7', weekday: 160, weekend: 51, total: 211 },
+                        { hour: '8', weekday: 547, weekend: 82, total: 629 }, { hour: '9', weekday: 453, weekend: 64, total: 517 },
+                        { hour: '10', weekday: 489, weekend: 57, total: 546 }, { hour: '11', weekday: 174, weekend: 64, total: 238 },
+                        { hour: '12', weekday: 348, weekend: 80, total: 428 }, { hour: '13', weekday: 1022, weekend: 139, total: 1161 },
+                        { hour: '14', weekday: 185, weekend: 117, total: 302 }, { hour: '15', weekday: 347, weekend: 88, total: 435 },
+                        { hour: '16', weekday: 205, weekend: 94, total: 299 }, { hour: '17', weekday: 395, weekend: 112, total: 507 },
+                        { hour: '18', weekday: 344, weekend: 117, total: 461 }, { hour: '19', weekday: 219, weekend: 134, total: 353 },
+                        { hour: '20', weekday: 191, weekend: 159, total: 350 }, { hour: '21', weekday: 175, weekend: 110, total: 285 },
+                        { hour: '22', weekday: 141, weekend: 87, total: 228 }, { hour: '23', weekday: 114, weekend: 59, total: 173 }
+                    ],
+                    HBW: [
+                        { hour: '0', weekday: 9, weekend: 5, total: 14 }, { hour: '1', weekday: 7, weekend: 1, total: 8 },
+                        { hour: '2', weekday: 10, weekend: 2, total: 12 }, { hour: '3', weekday: 4, weekend: 3, total: 7 },
+                        { hour: '4', weekday: 4, weekend: 1, total: 5 }, { hour: '5', weekday: 5, weekend: 0, total: 5 },
+                        { hour: '6', weekday: 26, weekend: 12, total: 38 }, { hour: '7', weekday: 91, weekend: 18, total: 109 },
+                        { hour: '8', weekday: 318, weekend: 28, total: 346 }, { hour: '9', weekday: 245, weekend: 33, total: 278 },
+                        { hour: '10', weekday: 248, weekend: 21, total: 269 }, { hour: '11', weekday: 59, weekend: 13, total: 72 },
+                        { hour: '12', weekday: 96, weekend: 25, total: 121 }, { hour: '13', weekday: 353, weekend: 37, total: 390 },
+                        { hour: '14', weekday: 70, weekend: 25, total: 95 }, { hour: '15', weekday: 139, weekend: 24, total: 163 },
+                        { hour: '16', weekday: 74, weekend: 17, total: 91 }, { hour: '17', weekday: 136, weekend: 17, total: 153 },
+                        { hour: '18', weekday: 85, weekend: 10, total: 95 }, { hour: '19', weekday: 52, weekend: 16, total: 68 },
+                        { hour: '20', weekday: 31, weekend: 13, total: 44 }, { hour: '21', weekday: 32, weekend: 12, total: 44 },
+                        { hour: '22', weekday: 35, weekend: 14, total: 49 }, { hour: '23', weekday: 20, weekend: 10, total: 30 }
+                    ],
+                    NHB: [
+                        { hour: '0', weekday: 78, weekend: 41, total: 119 }, { hour: '1', weekday: 87, weekend: 62, total: 149 },
+                        { hour: '2', weekday: 91, weekend: 63, total: 154 }, { hour: '3', weekday: 70, weekend: 52, total: 122 },
+                        { hour: '4', weekday: 77, weekend: 47, total: 124 }, { hour: '5', weekday: 68, weekend: 35, total: 103 },
+                        { hour: '6', weekday: 83, weekend: 37, total: 120 }, { hour: '7', weekday: 114, weekend: 71, total: 185 },
+                        { hour: '8', weekday: 245, weekend: 77, total: 322 }, { hour: '9', weekday: 226, weekend: 62, total: 288 },
+                        { hour: '10', weekday: 350, weekend: 117, total: 467 }, { hour: '11', weekday: 249, weekend: 99, total: 348 },
+                        { hour: '12', weekday: 442, weekend: 129, total: 571 }, { hour: '13', weekday: 713, weekend: 140, total: 853 },
+                        { hour: '14', weekday: 280, weekend: 126, total: 406 }, { hour: '15', weekday: 514, weekend: 133, total: 647 },
+                        { hour: '16', weekday: 316, weekend: 101, total: 417 }, { hour: '17', weekday: 480, weekend: 87, total: 567 },
+                        { hour: '18', weekday: 312, weekend: 76, total: 388 }, { hour: '19', weekday: 244, weekend: 61, total: 305 },
+                        { hour: '20', weekday: 165, weekend: 60, total: 225 }, { hour: '21', weekday: 135, weekend: 51, total: 186 },
+                        { hour: '22', weekday: 100, weekend: 56, total: 156 }, { hour: '23', weekday: 100, weekend: 53, total: 153 }
+                    ]
+                },
+                duration: [
+                    { range: '0-9', weekday: 5665, weekend: 1794, total: 7459 },
+                    { range: '10-19', weekday: 5757, weekend: 1167, total: 6924 },
+                    { range: '20-29', weekday: 966, weekend: 338, total: 1304 },
+                    { range: '30-39', weekday: 464, weekend: 231, total: 695 },
+                    { range: '40-49', weekday: 219, weekend: 121, total: 340 },
+                    { range: '50-59', weekday: 130, weekend: 87, total: 217 },
+                    { range: '60-120', weekday: 147, weekend: 160, total: 307 },
+                    { range: 'above120', weekday: 170, weekend: 114, total: 284 },
+                    { range: '總效果', weekday: 13518, weekend: 4012, total: 17530 }
+                ]
+            };
+            renderDashboard();
+            showToast('已載入「V_202403_18_22_D_屏科大」(18-22歲子集) 範例報表！');
+        }
+    </script>
+</body>
+</html>
